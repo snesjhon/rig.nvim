@@ -127,11 +127,19 @@ end
 
 local function verifying(t) return t.verify and t.verify.state == "running" end
 
--- Whose turn it is, a few words on why, and since when.
+local same_commit = actions.same_commit
+
+-- Whose turn it is, a few words on why, and since when. Once the PR is open
+-- the steps are: review code (or test, when the kit covers HEAD), build tests
+-- (when the repo has a test skill), mark ready, then the teammates' review.
 local function turn(t)
   local s, a = t.plan.status, t.agent
+  local tests = t.tests or {}
+  local building_tests = tests.state == "building"
   if a and a.state == "waiting" then return "you", a.message or "asking", a.time end
-  if a and a.state == "working" then return "agent", verifying(t) and "verifying" or s or "working", a.time end
+  if a and a.state == "working" then
+    return "agent", building_tests and "building tests" or verifying(t) and "verifying" or s or "working", a.time
+  end
   if s == "planning" then return "you", "plan ready", t.plan.time end
   if s == "revise" then return "agent", "revising plan", t.plan.time end
   if s == "approved" or s == "review" or (s or ""):match("^building") then
@@ -139,9 +147,26 @@ local function turn(t)
     return "you", (t.running and "stopped: " or "session down: ") .. s, a and a.time or t.plan.time
   end
   if s == "pr-open" then
-    if t.head and t.head ~= t.reviewed then return "you", "review code" .. verified(t, t.head), t.commit_time end
+    if building_tests or verifying(t) then
+      -- Without the Claude hook there is no agent state, so it counts as
+      -- working until the session goes down or the hook says Claude stopped.
+      if not t.running or (a and a.state == "idle") then
+        if building_tests then return "you", "tests stopped", tests.time end
+        return "you", "verify stopped", t.verify.time
+      end
+      if building_tests then return "agent", "building tests", tests.time end
+      return "agent", "verifying", t.verify.time
+    end
+    local tested = same_commit(t.head, tests.at)
+    if t.head and t.head ~= t.reviewed then
+      return "you", (tested and "test" or "review code") .. verified(t, t.head), t.commit_time
+    end
     if t.pr and t.pr.teammate and t.pr.teammate > (t.commit_time or 0) then
       return "you", "new comments", t.pr.teammate
+    end
+    if t.pr and t.pr.draft then
+      if t.skills and t.skills.test and not tested then return "you", "build tests", t.reviewed_time end
+      return "you", "mark ready" .. verified(t, t.head), t.reviewed_time
     end
     if t.pr and t.pr.decision == "APPROVED" then return nil, "approved", nil end
     return nil, "in review", nil
@@ -150,7 +175,6 @@ local function turn(t)
 end
 
 local read_review_plan = actions.review_plan
-local same_commit = actions.same_commit
 
 -- The same for a worktree reviewing someone else's PR (rig review). A review
 -- goes: to review (p), writing plan, read plan (p, then r to walk the code),
@@ -270,6 +294,7 @@ local function items(dash)
       }
       -- A review's kit is in review_plan, which also reads older review.md files.
       if not rv then t.tests = actions.tests(dir) end
+      t.skills = def.skills
       local url = rv and rv.url or (plan.status == "pr-open" and plan.pr)
       t.pr = url and pr_info(url, dash) or nil
       -- The PR title is kept in .rig so it shows at once, and saved again only
