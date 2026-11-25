@@ -22,6 +22,7 @@ Any Markdown, with these lines anywhere in it:
 ```
 Status: <status>
 PR: <url>
+Self-review: done (at <commit>)
 ```
 
 `Status` is one of:
@@ -35,7 +36,19 @@ PR: <url>
 | `review` | Self-review | the agent's |
 | `pr-open` | PR open | yours when there are commits you haven't reviewed or new teammate comments |
 
-`PR` is the pull request's URL, once there is one. Skills with `needs = "pr-open"` (and `revise`) run only at `pr-open`, so rig never types into an agent that is still working. In a `rig review` worktree, which has no plan, they run unless `review.md` says `Status: drafting` or `ask`.
+`PR` is the pull request's URL, once there is one. `Self-review` names the commit the agent's own code review last covered; the skill writes it when the review and its fixes are committed. A `## Revision N` heading starts a round of changes on an open PR, and ` (pushed)` at its end closes it.
+
+The board's Ticket panel lists each step and whether it is done:
+
+| Row | Done when | Otherwise |
+|---|---|---|
+| plan | Status is past `planning` and `revise` | ready to approve (`p`), or revising |
+| build | Status is past `building` | the text after `building`, such as `phase 2/3` |
+| self-review | `Self-review` covers HEAD | `running` while Status is `review` |
+| you | your mark (`m`) covers HEAD | `r` reviews, `m` marks |
+| tests | `test.md` is ready at HEAD | `t` builds them |
+| verify | `verify.md` passed at HEAD | |
+| ready | the PR is out of draft | | Skills with `needs = "pr-open"` (and `revise`) run only at `pr-open`, so rig never types into an agent that is still working. In a `rig review` worktree, which has no plan, they run unless `review.md` says `Status: drafting` or `ask`.
 
 ### review.md (review-plan skill)
 
@@ -57,7 +70,7 @@ The checks to run by hand, kept apart from the plan so each file has one writer.
 Tests: <building | ready (at <commit>)>
 ```
 
-The test skill writes `Tests: building` when it starts and `Tests: ready (at <commit>)` once the checks cover that commit. In a `rig review` worktree, rig falls back to a `Tests` line in `review.md` when there is no `test.md`.
+The test skill writes `Tests: building` when it starts and `Tests: ready (at <commit>)` once the checks cover that commit. The board reads it in ticket and review worktrees. In a `rig review` worktree, rig falls back to a `Tests` line in `review.md` when there is no `test.md`.
 
 ### verify.md (verify skill, optional)
 

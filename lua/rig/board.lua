@@ -38,19 +38,23 @@ local function read(file)
   return text
 end
 
--- The Status and PR lines and first heading of the worktree's plan, and when it
--- last changed.
+-- The Status, PR and Self-review lines, first heading, and last Revision
+-- heading of the worktree's plan, and when it last changed.
 local function read_plan(dir)
   local file = ticket_file(dir, "plan.md")
   local text = read(file)
   if not text then return {} end
   text = "\n" .. text
   local stat = vim.uv.fs_stat(file)
+  local revision
+  for r in text:gmatch("\n## (Revision %d+[^\n]*)") do revision = r end
   return {
     file = file,
     status = text:match("\nStatus: ([^\n]*)"),
     pr = text:match("\nPR: (https://%S+)"),
     heading = text:match("\n# ([^\n]+)"),
+    self_review = text:match("\nSelf%-review: done %(at (%x+)%)"),
+    revision = revision,
     time = stat and stat.mtime.sec,
   }
 end
@@ -307,6 +311,8 @@ local function items(dash)
         review = rv,
         branch = branch,
         head = head,
+        commit_time = t.commit_time,
+        reviewed = t.reviewed,
         review_plan = t.review_plan,
         verify = t.verify,
         tests = t.tests,
@@ -338,7 +344,7 @@ local branches = {}
 
 -- A Details line: a dim label column, then the value chunks. Empty chunks drop out.
 local function row(label, ...)
-  local line = { { ("  %-9s"):format(label), "RigDashLabel" } }
+  local line = { { ("  %-12s"):format(label), "RigDashLabel" } }
   for _, chunk in ipairs({ ... }) do
     if chunk and chunk[1] ~= "" then table.insert(line, chunk) end
   end
@@ -365,6 +371,69 @@ local function verify_row(item, head)
     return row("verify", { v.state or "?", hl }, { "  at " .. v.at, "RigDashDim" })
   end
   return row("verify", { v.state or "?", "RigDashDim" }, { v.at and ("  at " .. v.at .. ", older") or "", "RigDashDim" })
+end
+
+-- A step that is done when it covers commit `head`: a check with the commit it
+-- covers, or a cross with what covers an older one and `missing`, the key that does it.
+local function board_piece(name, head, at, missing)
+  if at and same_commit(head, at) then
+    return row(name, { "✓", "RigDashOk" }, { "  at " .. at:sub(1, 11), "RigDashDim" })
+  end
+  return row(name, { "✗ ", "RigDashBad" }, { at and ("at " .. at:sub(1, 11) .. ", older; " .. missing) or missing, "RigDashDim" })
+end
+
+-- The rows for your own ticket's steps, in the order the ticket goes through them.
+local function ticket_rows(out, item, info)
+  local s, plan, head = item.stage or "", item.plan or {}, item.head
+  local building = s == "approved" or s:match("^building") ~= nil
+  -- A revision of an open PR goes through planning again, so its plan rows name it.
+  local revision = plan.revision and not plan.revision:match("%(pushed%)") and plan.revision:match("^Revision %d+")
+  if s == "planning" then
+    table.insert(out, row("plan", { (revision or "plan") .. " ready to approve", "RigDashChanged" }, { "  p opens it", "RigDashDim" }))
+  elseif s == "revise" then
+    table.insert(out, row("plan", { "revising " .. (revision or "plan"), "Normal" }))
+  elseif s == "" then
+    table.insert(out, row("plan", { "none", "RigDashDim" }))
+  else
+    table.insert(out, row("plan", { "✓", "RigDashOk" }, { "  approved", "RigDashDim" }))
+  end
+  if building then
+    table.insert(out, row("build", { s == "approved" and "starting" or s:gsub("^building ", ""), "Normal" }))
+  elseif s == "review" or s == "pr-open" or item.pr then
+    table.insert(out, row("build", { "✓", "RigDashOk" }))
+  else
+    table.insert(out, row("build", { "✗ ", "RigDashBad" }, { "after the plan is approved", "RigDashDim" }))
+  end
+  if s == "review" then
+    table.insert(out, row("self-review", { "running", "Normal" }))
+  else
+    table.insert(out, board_piece("self-review", head, plan.self_review, "runs after the build"))
+  end
+  if not item.pr then
+    table.insert(out, row("PR", { "none", "RigDashDim" }))
+    return
+  end
+  if info and info.number then
+    table.insert(out, row("PR", { "#" .. info.number, "RigDashNumber" }, info.draft and { " draft", "RigDashDim" }))
+  end
+  table.insert(out, board_piece("you", head, item.reviewed ~= "" and item.reviewed or nil, "r reviews, m marks"))
+  local tests = item.tests or {}
+  if tests.state == "building" then
+    table.insert(out, row("tests", { "building", "Normal" }))
+  else
+    table.insert(out, board_piece("tests", head, tests.at, "t builds them"))
+  end
+  table.insert(out, verify_row(item, head))
+  if info and info.teammate and info.teammate > (item.commit_time or 0) then
+    table.insert(out, row("comments", { "new", "RigDashChanged" }, { "  R responds", "RigDashDim" }))
+  end
+  if info and info.number then
+    if info.draft then
+      table.insert(out, row("ready", { "✗ ", "RigDashBad" }, { "draft", "RigDashDim" }))
+    else
+      table.insert(out, row("ready", { "✓", "RigDashOk" }, { "  ready for review", "RigDashDim" }))
+    end
+  end
 end
 
 local function details(item, done)
@@ -402,12 +471,7 @@ local function details(item, done)
       -- Each piece is current when it covers the PR's newest commit.
       local rp = item.review_plan or {}
       local head = info and info.head or item.head
-      local function piece(name, at, missing)
-        if at and same_commit(head, at) then
-          return row(name, { "✓", "RigDashOk" }, { "  at " .. at, "RigDashDim" })
-        end
-        return row(name, { "✗ ", "RigDashBad" }, { at and ("at " .. at .. ", older; " .. missing) or missing, "RigDashDim" })
-      end
+      local function piece(name, at, missing) return board_piece(name, head, at, missing) end
       if rp.status and rp.status ~= "ready" then
         table.insert(out, row("plan", { rp.status, "Normal" }))
       else
@@ -425,16 +489,8 @@ local function details(item, done)
       end
       table.insert(out, verify_row(item, head))
     else
-      table.insert(out, heading("Plan"))
-      table.insert(out, row("stage", item.stage and { item.stage, "Normal" } or { "none", "RigDashDim" }))
-      if item.verify then table.insert(out, verify_row(item, item.head)) end
-      table.insert(out, "")
-      table.insert(out, heading("PR"))
-      if not item.pr then
-        table.insert(out, row("PR", { "none", "RigDashDim" }))
-      elseif info and info.number then
-        table.insert(out, row("PR", { "#" .. info.number, "RigDashNumber" }, info.draft and { " draft", "RigDashDim" }))
-      end
+      table.insert(out, heading("Ticket"))
+      ticket_rows(out, item, info)
     end
     if info and info.decision and info.decision ~= "" then
       local d = decisions[info.decision] or { info.decision:lower():gsub("_", " "), "Normal" }
