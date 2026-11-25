@@ -212,11 +212,18 @@ local function park(t, ui)
     cli.quit_one(sock)
     done()
   end
+  -- What the session started outside it (on_stop) can run with the session down.
+  local stop_err
+  if t.on_stop then
+    local done = ui.busy("running on_stop")
+    stop_err = require("rig.worktree").on_stop(t, t.dir)
+    done()
+  end
   local sig = t.signature or M.signature({ plan = t.plan, review_plan = M.review_plan(t.dir), head = t.head })
   if not pcall(files.write, t.dir, "parked", vim.json.encode(sig) .. "\n") then
     return ui.fail("couldn't park " .. t.name)
   end
-  ui.ok("parked " .. t.name)
+  ui.ok("parked " .. t.name .. (stop_err and "; on_stop failed: " .. stop_err or ""))
 end
 
 local function revise(t, ui)
@@ -309,6 +316,7 @@ function M.target(name)
     name = name,
     dir = dir,
     skills = def.skills or {},
+    on_stop = def.on_stop,
     plan = { file = vim.uv.fs_stat(plan_file) and plan_file or nil, status = status },
     review = rv,
     pr = rv and rv.url or (plan_pr and plan_pr:match("^https://%S+")),

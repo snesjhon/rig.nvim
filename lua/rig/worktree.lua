@@ -447,11 +447,19 @@ function M.skill(name, args)
   run_skill(sname, s.cmd .. (url and " " .. url or ""))
 end
 
+-- Runs session `def`'s on_stop command in worktree `dir`. Returns its error
+-- output when it fails, so stopping the session still finishes.
+function M.on_stop(def, dir)
+  if not def.on_stop then return nil end
+  local r = vim.system({ "sh", "-c", def.on_stop }, { cwd = dir, text = true }):wait()
+  if r.code ~= 0 then return vim.trim(r.stderr ~= "" and r.stderr or r.stdout) end
+end
+
 -- `rig rm [name]`: stops worktree session `name` (default: the one this shell is in) and
 -- everything running in it, then removes the worktree. The branch is kept. Run
 -- inside that session, the window moves to the repo's session first.
 function M.rm(args)
-  local name, dir, parent = session(args[1])
+  local name, dir, parent, def = session(args[1])
   -- Real paths, read while the folder still exists, since the shell's $PWD and
   -- git's worktree path can name the same folder differently.
   local cwd = vim.uv.fs_realpath(vim.env.PWD or ".") or ""
@@ -462,6 +470,8 @@ function M.rm(args)
   local branch = run({ "git", "-C", dir, "symbolic-ref", "--short", "-q", "HEAD" }) or ""
   local sock = cli.sock(name)
   cli.kill_procs({ sock })
+  local stop_err = M.on_stop(def, dir)
+  if stop_err then say("on_stop failed: " .. stop_err) end
   vim.uv.chdir(root)
   must({ "git", "-C", root, "worktree", "remove", dir })
   -- A review/ branch is only a copy of someone else's PR (rig review), so it goes too.

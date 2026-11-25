@@ -281,6 +281,7 @@ local function items(dash)
         dir = dir,
         parent = def.parent,
         skills = def.skills,
+        on_stop = def.on_stop,
         running = running,
         agent = agent and agent.state,
         agent_info = agent,

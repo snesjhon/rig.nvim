@@ -10,6 +10,9 @@
 --     copy       paths relative to the repo that git ignores but a new worktree
 --                needs, such as build output or local data; copied into each worktree
 --     skills     name -> skill, the agent skills rig runs for this repo (see below)
+--     on_stop    a shell command rig runs in a worktree's folder when it stops the
+--                worktree's session (park, rm), for what the session started that
+--                outlives it, such as a dev server; optional
 -- A config.local.lua next to it, when there is one, is merged in, repos by name,
 -- so private repos can live outside a shared config (it can be a link to another repo).
 --
@@ -57,6 +60,9 @@ local function check(cfg)
   local keys = {}
   for _, k in ipairs(M.board_keys) do keys[k] = true end
   for name, repo in pairs(cfg.repos) do
+    if repo.on_stop ~= nil and type(repo.on_stop) ~= "string" then
+      error(("rig: on_stop in repo %s must be a shell command"):format(name), 0)
+    end
     for sname, spec in pairs(repo.skills) do
       if reserved[sname] and sname ~= "ticket" and sname ~= "adopt" then
         error(("rig: skill %s in repo %s has the name of a rig command"):format(sname, name), 0)
@@ -108,6 +114,7 @@ function M.sessions()
   for name, def in pairs(all) do
     local repo = cfg.repos[def.parent or name]
     def.skills = repo and repo.skills or {}
+    def.on_stop = repo and repo.on_stop
     if repo and not def.parent then def.worktrees, def.copy = repo.worktrees, repo.copy end
   end
   return all

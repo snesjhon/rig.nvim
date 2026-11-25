@@ -49,6 +49,7 @@ return {
     app = {                                  -- the mux session for ~/Developer/app
       worktrees = "~/Developer/app-trees",   -- one session per worktree, made here
       copy = { "build/modules" },            -- ignored files each new worktree needs
+      on_stop = "./dev-server stop",         -- runs in the worktree when park or rm stops its session
       skills = {
         ticket = "/gh-ticket",               -- rig ticket <id>
         adopt = "/gh-ticket adopt",          -- rig adopt <PR URL>
