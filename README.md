@@ -88,7 +88,7 @@ rig dash                          the board
 
 On a worktree, by default the one this shell is in. Each is also a board key:
 rig plan [name]                   p  open the plan (the review plan when reviewing)
-rig update [name]                 u  reviewing: bring the PR's new commits and comments into the review plan
+rig update [name]                 u  bring the PR's new commits and comments into the plan (review plan when reviewing)
 rig review [name]                 r  open the code review
 rig mark [name]                   m  mark the code reviewed
 rig pr [name]                     o  open the PR in the browser

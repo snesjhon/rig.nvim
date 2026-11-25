@@ -38,8 +38,8 @@ local function read(file)
   return text
 end
 
--- The Status, PR and Self-review lines, first heading, and last Revision
--- heading of the worktree's plan, and when it last changed.
+-- The Status, PR, Self-review and Comments lines, first heading, and last
+-- Revision heading of the worktree's plan, and when it last changed.
 local function read_plan(dir)
   local file = ticket_file(dir, "plan.md")
   local text = read(file)
@@ -54,6 +54,7 @@ local function read_plan(dir)
     pr = text:match("\nPR: (https://%S+)"),
     heading = text:match("\n# ([^\n]+)"),
     self_review = text:match("\nSelf%-review: done %(at (%x+)%)"),
+    comments = text:match("\nComments: (%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%dZ)"),
     revision = revision,
     time = stat and stat.mtime.sec,
   }
@@ -161,7 +162,7 @@ local function turn(t)
     if t.head and t.head ~= t.reviewed then
       return "you", (tested and "test" or "review code") .. verified(t, t.head), t.commit_time
     end
-    if t.pr and t.pr.teammate and t.pr.teammate > (t.commit_time or 0) then
+    if t.pr and t.pr.teammate and t.pr.teammate > (from_iso(t.plan.comments) or t.commit_time or 0) then
       return "you", "new comments", t.pr.teammate
     end
     if t.pr and t.pr.draft then
@@ -449,8 +450,8 @@ local function ticket_rows(out, item, info)
     table.insert(out, board_piece("tests", head, tests.at, "t builds them"))
   end
   table.insert(out, verify_row(item, head))
-  if info and info.teammate and info.teammate > (item.commit_time or 0) then
-    table.insert(out, row("comments", { "new", "RigDashChanged" }, { "  R responds", "RigDashDim" }))
+  if info and info.teammate and info.teammate > (from_iso(plan.comments) or item.commit_time or 0) then
+    table.insert(out, row("comments", { "new", "RigDashChanged" }, { "  u brings them in", "RigDashDim" }))
   end
   if info and info.number then
     if info.draft then

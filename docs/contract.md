@@ -23,6 +23,7 @@ Any Markdown, with these lines anywhere in it:
 Status: <status>
 PR: <url>
 Self-review: done (at <commit>)
+Comments: <ISO time, UTC, of the newest PR review or comment a revision has read>
 ```
 
 `Status` is one of:
@@ -37,6 +38,8 @@ Self-review: done (at <commit>)
 | `pr-open` | PR open | yours: review code (or test, once the kit covers HEAD), then build tests when the repo has a test skill, then mark the draft ready (`y`); after that, yours again on new teammate comments |
 
 `PR` is the pull request's URL, once there is one. `Self-review` names the commit the agent's own code review last covered; the skill writes it when the review and its fixes are committed. A `## Revision N` heading starts a round of changes on an open PR, and ` (pushed)` at its end closes it.
+
+`rig update` on a ticket at `pr-open` fast-forwards the branch to the PR's newest push, then looks for reviews and comments newer than `Comments` (without it, newer than the commit that was checked out). When a teammate left some it runs `respond`, which takes your new comments too; when only you did, `revise`. The skill writes `Comments` when it reads them, so the next update skips them.
 
 The board's Ticket panel lists each step and whether it is done:
 

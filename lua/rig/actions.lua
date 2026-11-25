@@ -131,8 +131,9 @@ local function catch_up(t, ui)
   return vim.trim(git(t.dir, { "rev-parse", "HEAD" }).stdout or ""), newest
 end
 
--- The time (ISO, UTC) of the newest review, reply, or comment on PR `url` by
--- someone other than you, or nil. A reply on a line comment arrives as a review.
+-- The times (ISO, UTC) of the newest review, reply, or comment on PR `url` by
+-- someone other than you, and by you, each nil when there is none. A reply on
+-- a line comment arrives as a review.
 function M.activity(url)
   local host = url:match("^https://([^/]+)/")
   local me = vim.system({ "gh", "api", "--hostname", host, "user", "-q", ".login" }, { text = true }):wait()
@@ -142,15 +143,19 @@ function M.activity(url)
   local r = vim.system({ "gh", "pr", "view", url, "--json", "reviews,comments" }, { text = true }):wait()
   local pr = r.code == 0 and decode(r.stdout)
   if not pr then return nil end
-  local newest
+  local newest, mine
   local function consider(time, author)
     local login = type(author) == "table" and author.login or nil
-    if type(time) ~= "string" or not login or login == me or login:match("%[bot%]$") then return end
-    if not newest or time > newest then newest = time end
+    if type(time) ~= "string" or not login or login:match("%[bot%]$") then return end
+    if login == me then
+      if not mine or time > mine then mine = time end
+    elseif not newest or time > newest then
+      newest = time
+    end
   end
   for _, x in ipairs(pr.reviews or {}) do consider(x.submittedAt, x.author) end
   for _, x in ipairs(pr.comments or {}) do consider(x.createdAt, x.author) end
-  return newest
+  return newest, mine
 end
 
 -- Whether nobody is on a drafting review plan: the session is down or Claude
@@ -180,13 +185,66 @@ local function plan(t, ui)
   ui.open_file(t.plan.file)
 end
 
--- In a rig review worktree: pulls in what is new on the PR since the review
--- plan's last round, new commits or new comments, and has the review-plan skill
--- add the next round (what changed, each reply with options for answering it,
--- new risks).
+-- On your own ticket, brings the PR's new pushes into the branch, then has the
+-- agent plan a revision for new comments: respond when teammates left some (it
+-- takes yours too), else revise for yours.
+local function update_ticket(t, ui)
+  if t.plan.status ~= "pr-open" or not t.pr then
+    return ui.fail(("%s has no open PR to update (%s)"):format(t.name, t.plan.status and "Status: " .. t.plan.status or "no plan"))
+  end
+  -- Comments are new when they are newer than the plan's Comments line, or
+  -- without one, than the commit checked out before the pull.
+  local seen = files.field(files.read(t.dir, "plan.md"), "Comments")
+  if not (seen and seen:match("^%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%dZ$")) then
+    local ct = tonumber(vim.trim(git(t.dir, { "log", "-1", "--format=%ct" }).stdout or ""))
+    seen = ct and os.date("!%Y-%m-%dT%H:%M:%SZ", ct) or ""
+  end
+  local done = ui.busy("fetching the PR's branch")
+  local fetched = git(t.dir, { "fetch", "-q", "origin" })
+  done()
+  local pulled = 0
+  local upstream = vim.trim(git(t.dir, { "rev-parse", "-q", "--verify", "@{upstream}" }).stdout or "")
+  if fetched.code ~= 0 then
+    ui.warn("couldn't fetch origin: " .. vim.trim(fetched.stderr))
+  elseif upstream ~= "" then
+    local counts = vim.trim(git(t.dir, { "rev-list", "--left-right", "--count", "HEAD...@{upstream}" }).stdout or "")
+    local ahead, behind = counts:match("^(%d+)%s+(%d+)$")
+    behind = tonumber(behind) or 0
+    if behind > 0 then
+      if tonumber(ahead) ~= 0 then
+        return ui.fail("the branch and the PR have both moved on; rebase or merge them yourself first")
+      end
+      if vim.trim(git(t.dir, { "status", "--porcelain", "-uno" }).stdout or "") ~= "" then
+        return ui.fail("the worktree has local changes, so it can't take the PR's new commits; stash or discard them first")
+      end
+      local r = git(t.dir, { "merge", "-q", "--ff-only", "@{upstream}" })
+      if r.code ~= 0 then return ui.fail("couldn't pull the PR's new commits: " .. vim.trim(r.stderr)) end
+      pulled = behind
+    end
+  end
+  done = ui.busy("checking the PR for comments")
+  local theirs, mine = M.activity(t.pr)
+  done()
+  local got = pulled > 0 and ("pulled %d commit%s; "):format(pulled, pulled == 1 and "" or "s") or ""
+  -- ISO times in UTC compare as text.
+  if theirs and theirs > seen and t.skills.respond then
+    return ui.skill("respond", got .. "triaging the new comments")
+  end
+  if (mine and mine > seen) or (theirs and theirs > seen) then
+    if not t.skills.revise then return ui.fail(t.name .. " has no revise skill in the rig config") end
+    return ui.skill("revise", got .. "sending your review to the agent")
+  end
+  if pulled > 0 then return ui.ok((got:gsub("; $", ""))) end
+  ui.warn("nothing new on the PR")
+end
+
+-- `rig update`. On your own ticket, see update_ticket. In a rig review
+-- worktree it pulls in what is new on the PR since the review plan's last
+-- round, new commits or new comments, and has the review-plan skill add the
+-- next round (what changed, each reply with options for answering it, new risks).
 local function update(t, ui)
-  if not t.review then return ui.fail((t.name or t.dir) .. " is not a review worktree (rig review <PR URL>)") end
   if t.agent == "working" then return ui.warn("the agent is still on it") end
+  if not t.review then return update_ticket(t, ui) end
   local rp = M.review_plan(t.dir)
   if not rp then return ui.fail("no review plan yet; p writes it") end
   local head, newest = catch_up(t, ui)
@@ -304,7 +362,7 @@ end
 
 M.list = {
   { verb = "plan", key = "p", run = plan, desc = "open plan (review plan when reviewing)" },
-  { verb = "update", key = "u", run = update, desc = "bring the PR's new commits and comments into the review plan" },
+  { verb = "update", key = "u", run = update, desc = "bring the PR's new commits and comments into the plan" },
   { verb = "review", key = "r", run = review, cli = review_cli, desc = "review code" },
   { verb = "mark", key = "m", run = mark, desc = "mark code reviewed" },
   { verb = "pr", key = "o", run = pr, desc = "open PR in browser" },
