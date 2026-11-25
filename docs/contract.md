@@ -59,6 +59,16 @@ Tests: <building | ready (at <commit>)>
 
 The test skill writes `Tests: building` when it starts and `Tests: ready (at <commit>)` once the checks cover that commit. In a `rig review` worktree, rig falls back to a `Tests` line in `review.md` when there is no `test.md`.
 
+### verify.md (verify skill, optional)
+
+The result of the agent checking the change itself in the running app, so you only look at what it couldn't check. rig reads only this line:
+
+```
+Verify: <running | passed | failed> (at <commit>)
+```
+
+The skill writes `Verify: running` when it starts and `passed` or `failed` with the commit it checked as its last edit. The rest of the file is the skill's, such as what it checked and what it couldn't. The board shows `verifying` while it runs, adds `verified` or `verify failed` to the step when the result is for the newest commit (`review code, verified`, `test, verify failed`), and lists an older result as older. A new result ends parking.
+
 In a `rig review` worktree, the board reads the `Status`, `Round` and `Tests` lines, with `walkthrough.json`'s `head`, to show each piece as current or not for the PR's newest commit, and to name the review's step:
 
 | Step | Whose turn | Key |
@@ -67,6 +77,7 @@ In a `rig review` worktree, the board reads the `Status`, `Round` and `Tests` li
 | writing plan, answering | the agent's | |
 | read plan | yours: the plan is current | `p` opens it, `r` walks the code |
 | building tests | the agent's | `t` (the test skill's key) |
+| verifying | the agent's | |
 | test | yours: the test kit is current | |
 | waiting on author | nobody's: you submitted a review of the newest commit | |
 | new commits, new replies | yours | `p` starts the next round |

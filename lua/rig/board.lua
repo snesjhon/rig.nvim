@@ -113,11 +113,21 @@ local function pr_info(url, dash)
   return prs[url]
 end
 
+-- What a verify result for commit `head` adds to the reason: ", verified" or
+-- ", verify failed". Nothing when there is none for that commit.
+local function verified(t, head)
+  local v = t.verify
+  if not (v and v.at and head and head:sub(1, #v.at) == v.at) then return "" end
+  return ({ passed = ", verified", failed = ", verify failed" })[v.state] or ""
+end
+
+local function verifying(t) return t.verify and t.verify.state == "running" end
+
 -- Whose turn it is, a few words on why, and since when.
 local function turn(t)
   local s, a = t.plan.status, t.agent
   if a and a.state == "waiting" then return "you", a.message or "asking", a.time end
-  if a and a.state == "working" then return "agent", s or "working", a.time end
+  if a and a.state == "working" then return "agent", verifying(t) and "verifying" or s or "working", a.time end
   if s == "planning" then return "you", "plan ready", t.plan.time end
   if s == "revise" then return "agent", "revising plan", t.plan.time end
   if s == "approved" or s == "review" or (s or ""):match("^building") then
@@ -125,7 +135,7 @@ local function turn(t)
     return "you", (t.running and "stopped: " or "session down: ") .. s, a and a.time or t.plan.time
   end
   if s == "pr-open" then
-    if t.head and t.head ~= t.reviewed then return "you", "review code", t.commit_time end
+    if t.head and t.head ~= t.reviewed then return "you", "review code" .. verified(t, t.head), t.commit_time end
     if t.pr and t.pr.teammate and t.pr.teammate > (t.commit_time or 0) then
       return "you", "new comments", t.pr.teammate
     end
@@ -149,16 +159,17 @@ local function review_turn(t)
   local busy = plan and (plan.status == "drafting" or plan.status == "ask")
   local building = plan and plan.tests == "building"
   local doing = busy and (plan.status == "ask" and "answering" or "writing plan")
-    or building and "building tests" or "writing plan"
+    or building and "building tests" or verifying(t) and "verifying" or "writing plan"
   if a and a.state == "working" then return "agent", doing, a.time end
-  if busy or building then
+  if busy or building or verifying(t) then
     -- Without the Claude hook there is no agent state, so drafting counts as
     -- working until the session goes down or the hook says Claude stopped.
     if not t.running or (a and a.state == "idle") then
       if busy then return "you", "plan stopped: " .. plan.status, plan.time end
-      return "you", "tests stopped", plan.tests_time
+      if building then return "you", "tests stopped", plan.tests_time end
+      return "you", "verify stopped", t.verify.time
     end
-    return "agent", doing, busy and plan.time or plan.tests_time
+    return "agent", doing, busy and plan.time or building and plan.tests_time or t.verify.time
   end
   -- Comments newer than the plan's last round, or than your mark for a plan
   -- that doesn't record them.
@@ -169,7 +180,7 @@ local function review_turn(t)
   local head = info.head or t.head
   if t.reviewed == "" or not same_commit(head, t.reviewed) then
     if plan and plan.status == "ready" and same_commit(head, plan.at) then
-      if same_commit(head, plan.tests_at) then return "you", "test", plan.tests_time end
+      if same_commit(head, plan.tests_at) then return "you", "test" .. verified(t, head), plan.tests_time end
       return "you", "read plan", plan.time
     end
     if t.reviewed == "" then return "you", "to review", t.created end
@@ -251,6 +262,7 @@ local function items(dash)
         reviewed_time = mtime(ticket_file(dir, "reviewed")),
         created = rv and mtime(ticket_file(dir, "review.json")),
         review_plan = rv and read_review_plan(dir),
+        verify = actions.verify(dir),
       }
       local url = rv and rv.url or (plan.status == "pr-open" and plan.pr)
       t.pr = url and pr_info(url, dash) or nil
@@ -294,6 +306,7 @@ local function items(dash)
         branch = branch,
         head = head,
         review_plan = t.review_plan,
+        verify = t.verify,
         turn = whose,
         reason = reason,
         since = since,
@@ -338,6 +351,18 @@ local decisions = {
 }
 
 local agent_hl = { working = "RigDashAge", waiting = "RigDashHeading", idle = "RigDashDim" }
+
+-- The verify result, and whether it ran on commit `head`.
+local function verify_row(item, head)
+  local v = item.verify
+  if not v then return row("verify", { "none", "RigDashDim" }) end
+  if v.state == "running" then return row("verify", { "running", "Normal" }) end
+  local hl = v.state == "passed" and "RigDashOk" or "RigDashBad"
+  if v.at and same_commit(head, v.at) then
+    return row("verify", { v.state or "?", hl }, { "  at " .. v.at, "RigDashDim" })
+  end
+  return row("verify", { v.state or "?", "RigDashDim" }, { v.at and ("  at " .. v.at .. ", older") or "", "RigDashDim" })
+end
 
 local function details(item, done)
   local function lines(git)
@@ -395,9 +420,11 @@ local function details(item, done)
       else
         table.insert(out, piece("tests", rp.tests_at, "t builds them"))
       end
+      table.insert(out, verify_row(item, head))
     else
       table.insert(out, heading("Plan"))
       table.insert(out, row("stage", item.stage and { item.stage, "Normal" } or { "none", "RigDashDim" }))
+      if item.verify then table.insert(out, verify_row(item, item.head)) end
       table.insert(out, "")
       table.insert(out, heading("PR"))
       if not item.pr then

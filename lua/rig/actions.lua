@@ -57,8 +57,23 @@ function M.review_plan(dir)
   }
 end
 
--- What a parked worktree waits on: a new stage, commit, PR push, or teammate
--- comment ends the parking. `t` has plan, review_plan, head, and pr (PR details
+-- The Verify line of verify.md, written by a skill that checks the change in
+-- the running app: "running", or "passed" or "failed" with the commit it ran
+-- on. Nil when there is no verify.md.
+function M.verify(dir)
+  local text = files.read(dir, "verify.md")
+  if not text then return nil end
+  text = "\n" .. text
+  local stat = vim.uv.fs_stat(files.path(dir, "verify.md"))
+  return {
+    state = text:match("\nVerify: (%a+)"),
+    at = text:match("\nVerify: %a+ %(at (%x+)%)"),
+    time = stat and stat.mtime.sec,
+  }
+end
+
+-- What a parked worktree waits on: a new stage, commit, PR push, verify
+-- result, or teammate comment ends the parking. `t` has plan, review_plan, head, and pr (PR details
 -- from GitHub, which only the board has).
 function M.signature(t)
   local pr = t.pr or {}
@@ -66,6 +81,7 @@ function M.signature(t)
     stage = t.plan.status,
     review_plan = t.review_plan and t.review_plan.status,
     tests = t.review_plan and t.review_plan.tests,
+    verify = t.verify and t.verify.state,
     head = t.head,
     pr_head = pr.head,
     pr_state = pr.state,
