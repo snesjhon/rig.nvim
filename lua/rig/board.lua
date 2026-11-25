@@ -264,6 +264,8 @@ local function items(dash)
         review_plan = rv and read_review_plan(dir),
         verify = actions.verify(dir),
       }
+      -- A review's kit is in review_plan, which also reads older review.md files.
+      if not rv then t.tests = actions.tests(dir) end
       local url = rv and rv.url or (plan.status == "pr-open" and plan.pr)
       t.pr = url and pr_info(url, dash) or nil
       -- The PR title is kept in .rig so it shows at once, and saved again only
@@ -307,6 +309,7 @@ local function items(dash)
         head = head,
         review_plan = t.review_plan,
         verify = t.verify,
+        tests = t.tests,
         turn = whose,
         reason = reason,
         since = since,

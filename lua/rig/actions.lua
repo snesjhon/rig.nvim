@@ -29,31 +29,45 @@ end
 -- Whether commit `sha` is the one a short or full `at` names.
 function M.same_commit(sha, at) return sha and at and sha:sub(1, #at) == at end
 
+-- The Tests line the test skill writes in test.md: "building", or "ready" with
+-- the commit the kit covers, and when the file last changed. `fallback` is
+-- text to read the line from when there is no test.md (review.md, in review
+-- worktrees from before test.md), with `fallback_time` its time. Nil when
+-- neither has the line.
+function M.tests(dir, fallback, fallback_time)
+  local text = files.read(dir, "test.md")
+  local stat = text and vim.uv.fs_stat(files.path(dir, "test.md"))
+  text = "\n" .. (text or fallback or "")
+  local state = text:match("\nTests: (%a+)")
+  if not state then return nil end
+  return {
+    state = state,
+    at = text:match("\nTests: ready %(at (%x+)%)"),
+    time = stat and stat.mtime.sec or fallback_time,
+  }
+end
+
 -- A rig review worktree's review plan (review-plan skill): its Status, the
--- commit its newest round covers, the time of the newest PR comment it read, the Tests line the test skill writes in
--- test.md ("building", or "ready" with the commit the kit covers), and the
--- commit walkthrough.json covers. Worktrees from before test.md have the
--- Tests line in review.md.
+-- commit its newest round covers, the time of the newest PR comment it read,
+-- the test kit's state (M.tests), and the commit walkthrough.json covers.
 function M.review_plan(dir)
   local file = files.path(dir, "review.md")
   local text = files.read(dir, "review.md")
   if not text then return nil end
   text = "\n" .. text
   local stat = vim.uv.fs_stat(file)
-  local test_text = files.read(dir, "test.md")
-  local test_stat = test_text and vim.uv.fs_stat(files.path(dir, "test.md"))
-  local tests = test_text and "\n" .. test_text or text
+  local tests = M.tests(dir, text, stat and stat.mtime.sec) or {}
   local walk = decode(files.read(dir, "walkthrough.json"))
   return {
     file = file,
     status = text:match("\nStatus: ([^\n]*)"),
     at = text:match("\nRound: %d+ %(at (%x+)%)"),
     comments = text:match("\nComments: (%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%dZ)"),
-    tests = tests:match("\nTests: (%a+)"),
-    tests_at = tests:match("\nTests: ready %(at (%x+)%)"),
+    tests = tests.state,
+    tests_at = tests.at,
     walk_at = walk and type(walk.head) == "string" and walk.head or nil,
     time = stat and stat.mtime.sec,
-    tests_time = test_stat and test_stat.mtime.sec or (stat and stat.mtime.sec),
+    tests_time = tests.time or (stat and stat.mtime.sec),
   }
 end
 
@@ -72,15 +86,16 @@ function M.verify(dir)
   }
 end
 
--- What a parked worktree waits on: a new stage, commit, PR push, verify
--- result, or teammate comment ends the parking. `t` has plan, review_plan, head, and pr (PR details
--- from GitHub, which only the board has).
+-- What a parked worktree waits on: a new stage, commit, PR push, test kit,
+-- verify result, or teammate comment ends the parking. `t` has plan,
+-- review_plan, tests, head, and pr (PR details from GitHub, which only the
+-- board has).
 function M.signature(t)
   local pr = t.pr or {}
   return {
     stage = t.plan.status,
     review_plan = t.review_plan and t.review_plan.status,
-    tests = t.review_plan and t.review_plan.tests,
+    tests = t.review_plan and t.review_plan.tests or t.tests and t.tests.state,
     verify = t.verify and t.verify.state,
     head = t.head,
     pr_head = pr.head,
@@ -235,7 +250,8 @@ local function park(t, ui)
     stop_err = require("rig.worktree").on_stop(t, t.dir)
     done()
   end
-  local sig = t.signature or M.signature({ plan = t.plan, review_plan = M.review_plan(t.dir), head = t.head })
+  local sig = t.signature
+    or M.signature({ plan = t.plan, review_plan = M.review_plan(t.dir), tests = M.tests(t.dir), head = t.head })
   if not pcall(files.write, t.dir, "parked", vim.json.encode(sig) .. "\n") then
     return ui.fail("couldn't park " .. t.name)
   end
