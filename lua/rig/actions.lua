@@ -6,7 +6,8 @@
 --   key     its board key, desc its label there
 --   run     function(t, ui) acting on worktree `t` (see M.target), through `ui`,
 --           which the board and the command each give (see board_ui in
---           lua/rig/board.lua and cli_ui below)
+--           lua/rig/board.lua and cli_ui below); the board's ui also has
+--           pr_changed(url), so a PR change shows without waiting for its next fetch
 --   cli     function(args) when the command runs differently from run, such as
 --           the actions that create a worktree
 --   prompt  for actions that create a worktree: what the board asks for, then
@@ -225,6 +226,19 @@ local function pr(t, ui)
   job:wait()
 end
 
+-- Takes your draft PR out of draft, which asks its reviewers to review it.
+local function ready(t, ui)
+  if t.review then return ui.fail("this worktree reviews someone else's PR") end
+  if not t.pr then return ui.fail("no PR yet") end
+  if not ui.confirm("Mark " .. t.pr .. " ready for review? Its reviewers are notified.") then return end
+  local done = ui.busy("marking the PR ready")
+  local r = vim.system({ "gh", "pr", "ready", t.pr }, { text = true }):wait()
+  done()
+  if r.code ~= 0 then return ui.fail("couldn't mark it ready: " .. vim.trim(r.stderr)) end
+  if ui.pr_changed then ui.pr_changed(t.pr) end
+  ui.ok("marked " .. t.pr .. " ready for review")
+end
+
 -- Stops the session and hides it from your turn until something changes; again
 -- on a parked worktree whose session is down, unparks it.
 local function park(t, ui)
@@ -294,6 +308,7 @@ M.list = {
   { verb = "review", key = "r", run = review, cli = review_cli, desc = "review code" },
   { verb = "mark", key = "m", run = mark, desc = "mark code reviewed" },
   { verb = "pr", key = "o", run = pr, desc = "open PR in browser" },
+  { verb = "ready", key = "y", run = ready, desc = "mark your draft PR ready for review" },
   { verb = "revise", key = "s", run = revise, skill = true, desc = "send your review to the agent (rig revise)" },
   { verb = "ticket", key = "n", prompt = "Ticket (id or URL), then any instructions: ", cli = worktree("ticket"),
     desc = "start a ticket with the agent" },

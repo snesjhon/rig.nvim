@@ -16,6 +16,7 @@ rig update [name]                [u] reviewing: bring the PR's new commits and c
 rig review [name]                [r] open the code review
 rig mark [name]                  [m] mark the code reviewed
 rig pr [name]                    [o] open the PR in the browser
+rig ready [name]                 [y] mark your draft PR ready for review
 rig revise [name]                [s] send your review to the agent
 rig park [name]                  [x] stop the session and hide it until something changes (again to unpark)
 rig rm [name]                    [d] stop the session and remove the worktree, keeping the branch
@@ -58,7 +59,7 @@ local function dispatch(args)
   if cmd == "names" then return names(args) end
   local worktree = require("rig.worktree")
   if cmd == "dash" then return worktree.dash(args) end
-  -- The board's actions (lua/rig/actions.lua): new, ticket, adopt, review, plan, update, mark, pr, park, rm.
+  -- The board's actions (lua/rig/actions.lua): new, ticket, adopt, review, plan, update, mark, pr, ready, park, rm.
   local action = require("rig.actions").command(cmd)
   if action then return require("rig.actions").cli(action, args) end
   -- revise and review-plan are always skill names, so a missing one says so.

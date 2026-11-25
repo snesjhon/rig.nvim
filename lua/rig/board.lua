@@ -454,7 +454,7 @@ local function ticket_rows(out, item, info)
   end
   if info and info.number then
     if info.draft then
-      table.insert(out, row("ready", { "✗ ", "RigDashBad" }, { "draft", "RigDashDim" }))
+      table.insert(out, row("ready", { "✗ ", "RigDashBad" }, { "draft; y marks it ready", "RigDashDim" }))
     else
       table.insert(out, row("ready", { "✓", "RigDashOk" }, { "  ready for review", "RigDashDim" }))
     end
@@ -614,6 +614,7 @@ local function board_ui(item, dash)
       return done
     end,
     confirm = function(msg) return vim.fn.confirm(msg, "&Yes\n&No", 2) == 1 end,
+    pr_changed = function(url) if prs[url] then prs[url].at = 0 end end,
     open_file = function(file) open_file(item, file) end,
     open_review = function(opts)
       if open_in(require("rig.open").review_tab, opts) then return end

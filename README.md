@@ -92,6 +92,7 @@ rig update [name]                 u  reviewing: bring the PR's new commits and c
 rig review [name]                 r  open the code review
 rig mark [name]                   m  mark the code reviewed
 rig pr [name]                     o  open the PR in the browser
+rig ready [name]                  y  mark your draft PR ready for review
 rig revise [name]                 s  send your review to the agent
 rig park [name]                   x  stop the session and hide it until something changes
 rig rm [name]                     d  stop the session, remove the worktree, keep the branch

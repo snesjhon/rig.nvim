@@ -34,7 +34,7 @@ Self-review: done (at <commit>)
 | `approved` | Building | the agent's |
 | `building` (any text after it, like `building 2/3`) | Building | the agent's |
 | `review` | Self-review | the agent's |
-| `pr-open` | PR open | yours: review code (or test, once the kit covers HEAD), then build tests when the repo has a test skill, then mark the draft ready; after that, yours again on new teammate comments |
+| `pr-open` | PR open | yours: review code (or test, once the kit covers HEAD), then build tests when the repo has a test skill, then mark the draft ready (`y`); after that, yours again on new teammate comments |
 
 `PR` is the pull request's URL, once there is one. `Self-review` names the commit the agent's own code review last covered; the skill writes it when the review and its fixes are committed. A `## Revision N` heading starts a round of changes on an open PR, and ` (pushed)` at its end closes it.
 
