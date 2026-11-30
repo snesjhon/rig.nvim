@@ -8,6 +8,7 @@ Each worktree rig makes has a `.rig/` folder. rig and your skills talk through i
 |---|---|---|
 | `notes.md` | `rig ticket` or `rig adopt` with words after the id or URL | Your instructions for the agent. |
 | `base` | `rig ticket --on <PR URL>` | The branch the new PR should target. |
+| `on` | `rig ticket --on <PR URL>` | The URL of the PR the branch is stacked on. |
 | `review.json` | `rig review` | The PR being reviewed: `url`, `number`, `title`, `remote`, `branch`. |
 | `title` | `rig adopt`, and the board when GitHub reports a new title | The PR's title, shown on the board. |
 
@@ -49,6 +50,8 @@ Comments: <ISO time, UTC, of the newest PR review or comment a revision has read
 It pushes a rebase when the tests pass, and never pushes a merge. A rebase or merge without conflicts adds no section.
 
 `rig update` on a ticket at `pr-open` fast-forwards the branch to the PR's newest push, then looks for reviews and comments newer than `Comments` (without it, newer than the commit that was checked out). When a teammate left some it runs `respond`, which takes your new comments too; when only you did, `revise`. The skill writes `Comments` when it reads them, so the next update skips them. When GitHub reports that the PR conflicts with its base, `rig update` says so and points to `rig rebase`.
+
+`rig replan` has the agent reread the ticket and rewrite the plan for where the work stands, at any Status while the agent isn't working. It runs the `replan` skill. When the branch was stacked on a PR (`on`) that has since merged, rig first moves the branch's own commits onto the base that PR merged into, cutting where the branch left the PR's commits, so a squash merge works too. A pushed branch is force-pushed with a lease, and only while its PR is a draft: rig refuses the move once the PR is out of draft. It adds a line to `notes.md` saying the branch moved. When the move stops on conflicts, rig starts the skill with the rebase in progress, and the skill resolves them first.
 
 The board's Ticket panel lists each step and whether it is done:
 

@@ -217,7 +217,8 @@ end
 -- sets the whole branch name instead.
 -- --on <PR URL> stacks the work on that PR: the branch starts from the PR's
 -- branch while it is open, or from its base once merged, and .rig/base names
--- that base for the skill to open its PR against.
+-- that base for the skill to open its PR against. .rig/on keeps the PR's URL,
+-- so rig replan can move the branch off it once it merges.
 function M.ticket(args)
   local use = "usage: rig ticket <id or URL> [-n name | -b branch] [--on <PR URL>] [instructions...]"
   local id = ticket_id(args[1])
@@ -259,6 +260,7 @@ function M.ticket(args)
   name, dir = worktree(branch, from, nil, remote)
   if on then
     files.write(dir, "base", on.base .. "\n")
+    files.write(dir, "on", on.url .. "\n")
     notes = notes ~= "" and notes .. "\n\n" .. parent or parent
   end
   start(name, dir, cmd .. " " .. id, notes)

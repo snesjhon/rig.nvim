@@ -25,7 +25,8 @@
 -- adopt, with the PR URL), review-plan (rig review worktrees, writes .rig/review.md; p
 -- runs it for the first round, update for each next one),
 -- revise (sends your review of the worktree's PR to the agent), and resolve (fixes
--- the conflicts rig rebase stops on, and notes how in the plan). Any other name
+-- the conflicts rig rebase stops on, and notes how in the plan), and replan
+-- (rig replan: rereads the ticket and rewrites the plan). Any other name
 -- is a command of its own: `rig <name> [worktree] [url]`.
 local M = {}
 
@@ -65,7 +66,7 @@ local function check(cfg)
       error(("rig: on_stop in repo %s must be a shell command"):format(name), 0)
     end
     for sname, spec in pairs(repo.skills) do
-      if reserved[sname] and sname ~= "ticket" and sname ~= "adopt" then
+      if reserved[sname] and sname ~= "ticket" and sname ~= "adopt" and sname ~= "replan" then
         error(("rig: skill %s in repo %s has the name of a rig command"):format(sname, name), 0)
       end
       if not spec.cmd or spec.cmd == "" then error(("rig: skill %s in repo %s has no command"):format(sname, name), 0) end
@@ -127,7 +128,7 @@ function M.commands(cfg)
   local names = {}
   for _, repo in pairs((cfg or M.get()).repos) do
     for sname in pairs(repo.skills) do
-      if sname ~= "ticket" and sname ~= "adopt" then names[sname] = true end
+      if sname ~= "ticket" and sname ~= "adopt" and sname ~= "replan" then names[sname] = true end
     end
   end
   return names

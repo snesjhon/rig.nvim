@@ -365,6 +365,108 @@ local function rebase(t, ui)
   ui.ok(("merged %s; push when ready"):format(base))
 end
 
+-- The PR this ticket's branch was stacked on (rig ticket --on): .rig/on, or in
+-- worktrees made before that file, the URL in the note rig ticket wrote.
+local function parent_pr(dir)
+  local on = vim.trim(files.read(dir, "on") or "")
+  if on ~= "" then return on end
+  return (files.read(dir, "notes.md") or ""):match("This builds on (https://%S-/pull/%d+)")
+end
+
+-- For rig replan: when the branch was stacked on a PR that has since merged,
+-- moves the branch's own commits onto the base the parent merged into. The
+-- parent's commits are dropped by cutting at the point the branch left them, so
+-- this works however the parent was merged (squash, rebase, or merge commit).
+-- A pushed branch is force-pushed with a lease, and only while its PR is a
+-- draft, since a reviewer may be reading the commits of one out of draft.
+-- Returns "conflicts" when the rebase stopped on them, which the replan skill
+-- resolves; nil when there was nothing to move.
+local function restack(t, ui)
+  local url = parent_pr(t.dir)
+  if not url then return nil end
+  local done = ui.busy("reading " .. url)
+  local r = vim.system({ "gh", "pr", "view", url, "--json", "state,number,headRefOid,baseRefName" }, { text = true }):wait()
+  done()
+  local parent = r.code == 0 and decode(r.stdout)
+  if not parent then return ui.fail("couldn't read " .. url .. ": " .. vim.trim(r.stderr or "")) end
+  if parent.state ~= "MERGED" then return nil end
+  local remotes = vim.split(git(t.dir, { "remote" }).stdout or "", "\n", { trimempty = true })
+  local base_remote = vim.tbl_contains(remotes, "upstream") and "upstream" or "origin"
+  local base = base_remote .. "/" .. parent.baseRefName
+  -- The parent's branch may be deleted once merged; its pull ref stays.
+  done = ui.busy("fetching " .. base .. " and #" .. parent.number)
+  local fetched = git(t.dir, { "fetch", "-q", base_remote, parent.baseRefName, ("refs/pull/%d/head"):format(parent.number) })
+  if fetched.code == 0 then fetched = git(t.dir, { "fetch", "-q", "origin" }) end
+  done()
+  if fetched.code ~= 0 then return ui.fail("couldn't fetch: " .. vim.trim(fetched.stderr)) end
+  local fork = vim.trim(git(t.dir, { "merge-base", "HEAD", parent.headRefOid }).stdout or "")
+  -- No shared history, or the branch already starts from the base.
+  if fork == "" or git(t.dir, { "merge-base", "--is-ancestor", fork, base }).code == 0 then return nil end
+  if vim.trim(git(t.dir, { "status", "--porcelain", "-uno" }).stdout or "") ~= "" then
+    return ui.fail("the worktree has local changes; stash or discard them first")
+  end
+  local upstream = vim.trim(git(t.dir, { "rev-parse", "-q", "--abbrev-ref", "@{upstream}" }).stdout or "")
+  local remote, branch = upstream:match("^([^/]+)/(.+)$")
+  local lease
+  if remote then
+    if t.pr then
+      local d = vim.system({ "gh", "pr", "view", t.pr, "--json", "isDraft" }, { text = true }):wait()
+      local pr = d.code == 0 and decode(d.stdout)
+      if not pr then return ui.fail("couldn't read the PR: " .. vim.trim(d.stderr or "")) end
+      if not pr.isDraft then
+        return ui.fail(("%s merged, but the PR is out of draft, so rig won't rewrite its commits; "
+          .. "rebase it onto %s yourself (git rebase --onto %s %s), then replan"):format(url, base, base, fork:sub(1, 11)))
+      end
+    end
+    local counts = vim.trim(git(t.dir, { "rev-list", "--left-right", "--count", "HEAD...@{upstream}" }).stdout or "")
+    local ahead, behind = counts:match("^(%d+)%s+(%d+)$")
+    ahead, behind = tonumber(ahead) or 0, tonumber(behind) or 0
+    if ahead > 0 and behind > 0 then
+      return ui.fail("the branch and the PR have both moved on; rebase or merge them yourself first")
+    end
+    if behind > 0 then
+      local ff = git(t.dir, { "merge", "-q", "--ff-only", "@{upstream}" })
+      if ff.code ~= 0 then return ui.fail("couldn't pull the PR's new commits: " .. vim.trim(ff.stderr)) end
+    end
+    lease = vim.trim(git(t.dir, { "rev-parse", "@{upstream}" }).stdout or "")
+  end
+  -- The skill reads the notes, so it learns the branch moved, and so does a later replan.
+  local notes = files.read(t.dir, "notes.md") or ""
+  files.write(t.dir, "notes.md", notes .. (notes ~= "" and not notes:match("\n$") and "\n" or "")
+    .. ("\n%s merged into %s. rig replan moved the branch's own commits onto %s.\n"):format(url, parent.baseRefName, base))
+  done = ui.busy("moving the branch onto " .. base)
+  r = git(t.dir, { "rebase", "-q", "--onto", base, fork })
+  done()
+  if r.code ~= 0 then
+    if in_progress(t.dir) == "rebase" then return "conflicts" end
+    return ui.fail("couldn't rebase: " .. vim.trim(r.stderr ~= "" and r.stderr or r.stdout))
+  end
+  if lease then
+    done = ui.busy("pushing the rebase")
+    local p = git(t.dir, { "push", "-q", ("--force-with-lease=%s:%s"):format(branch, lease), remote, "HEAD:" .. branch })
+    done()
+    if p.code ~= 0 then return ui.fail("moved onto " .. base .. ", but couldn't push: " .. vim.trim(p.stderr)) end
+    if ui.pr_changed and t.pr then ui.pr_changed(t.pr) end
+  end
+  ui.ok(("%s merged; moved the branch onto %s%s"):format(url, base, lease and " and pushed" or ""))
+  return nil
+end
+
+-- `rig replan`: has the agent reread the ticket and rewrite the plan for where
+-- the work stands now, such as after the PR it was stacked on merged (restack
+-- first moves the branch onto that PR's base).
+local function replan(t, ui)
+  if t.review then return ui.fail("this worktree reviews someone else's PR; u starts its next round") end
+  if t.agent == "working" then return ui.warn("the agent is still on it") end
+  if not t.plan.file then return ui.fail("no plan yet in " .. t.name .. "; rig ticket writes the first one") end
+  if not t.skills.replan then return ui.fail(t.name .. " has no replan skill in the rig config") end
+  local stuck = in_progress(t.dir)
+  if stuck then return ui.fail(("a %s is stopped partway; finish it or run git %s --abort"):format(stuck, stuck)) end
+  local moved = restack(t, ui)
+  ui.skill("replan", moved == "conflicts" and "the move hit conflicts; the agent resolves them, then replans"
+    or "the agent is rewriting the plan")
+end
+
 -- Opens the worktree's code review (see lua/rig/open.lua), at the commit
 -- checked out, which update moves.
 local function review(t, ui)
@@ -459,6 +561,21 @@ local function review_cli(args)
   review(t, cli_ui(t))
 end
 
+-- The board runs rig replan as a command, since it can push and then starts the
+-- skill; from the command, the skill starts directly.
+local function replan_board(t, ui)
+  if not t.name then return ui.fail(t.dir .. " is not a worktree session") end
+  if ui.confirm("Replan " .. t.name .. "? The agent rereads the ticket and rewrites the plan. "
+    .. "A branch stacked on a merged PR first moves onto that PR's base (pushed while the PR is a draft).") then
+    ui.rig({ "replan", t.name }, "replanning")
+  end
+end
+
+local function replan_cli(args)
+  local t = M.target(args[1])
+  replan(t, cli_ui(t))
+end
+
 local function worktree(fn)
   return function(args) return require("rig.worktree")[fn](args) end
 end
@@ -467,6 +584,8 @@ M.list = {
   { verb = "plan", key = "p", run = plan, desc = "open plan (review plan when reviewing)" },
   { verb = "update", key = "u", run = update, desc = "bring the PR's new commits and comments into the plan" },
   { verb = "rebase", key = "b", run = rebase, desc = "bring your PR up to date with its base (rebase a draft, merge once ready)" },
+  { verb = "replan", key = "P", run = replan_board, cli = replan_cli,
+    desc = "reread the ticket and rewrite the plan (moves a branch off a merged PR it was stacked on)" },
   { verb = "review", key = "r", run = review, cli = review_cli, desc = "review code" },
   { verb = "mark", key = "m", run = mark, desc = "mark code reviewed" },
   { verb = "pr", key = "o", run = pr, desc = "open PR in browser" },
