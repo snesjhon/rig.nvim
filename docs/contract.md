@@ -48,7 +48,7 @@ Comments: <ISO time, UTC, of the newest PR review or comment a revision has read
 
 It pushes a rebase when the tests pass, and never pushes a merge. A rebase or merge without conflicts adds no section.
 
-`rig update` on a ticket at `pr-open` fast-forwards the branch to the PR's newest push, then looks for reviews and comments newer than `Comments` (without it, newer than the commit that was checked out). When a teammate left some it runs `respond`, which takes your new comments too; when only you did, `revise`. The skill writes `Comments` when it reads them, so the next update skips them.
+`rig update` on a ticket at `pr-open` fast-forwards the branch to the PR's newest push, then looks for reviews and comments newer than `Comments` (without it, newer than the commit that was checked out). When a teammate left some it runs `respond`, which takes your new comments too; when only you did, `revise`. The skill writes `Comments` when it reads them, so the next update skips them. When GitHub reports that the PR conflicts with its base, `rig update` says so and points to `rig rebase`.
 
 The board's Ticket panel lists each step and whether it is done:
 

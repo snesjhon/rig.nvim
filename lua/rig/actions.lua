@@ -222,6 +222,12 @@ local function update_ticket(t, ui)
       pulled = behind
     end
   end
+  local m = vim.system({ "gh", "pr", "view", t.pr, "--json", "mergeable,baseRefName" }, { text = true }):wait()
+  local state = m.code == 0 and decode(m.stdout) or {}
+  -- GitHub says UNKNOWN while it works the answer out, so only a sure answer counts.
+  if state.mergeable == "CONFLICTING" then
+    ui.warn(("the PR conflicts with %s; b fixes it"):format(state.baseRefName or "its base"))
+  end
   done = ui.busy("checking the PR for comments")
   local theirs, mine = M.activity(t.pr)
   done()
