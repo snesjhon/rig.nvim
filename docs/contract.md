@@ -39,7 +39,7 @@ Comments: <ISO time, UTC, of the newest PR review or comment a revision has read
 
 `PR` is the pull request's URL, once there is one. `Self-review` names the commit the agent's own code review last covered; the skill writes it when the review and its fixes are committed. A `## Revision N` heading starts a round of changes on an open PR, and ` (pushed)` at its end closes it.
 
-`rig rebase` on a ticket at `pr-open` brings the branch up to date with the PR's base. A draft PR is rebased and force-pushed (with a lease, so it never overwrites someone else's push). A PR out of draft gets a merge commit that rig leaves for you to push, since a reviewer may be reading its commits. When the rebase or merge stops on conflicts, rig runs the `resolve` skill with it still in progress (without one, rig undoes it). The skill resolves the conflicts, runs the tests, and adds a section that says what conflicted and how it resolved each one:
+`rig rebase` on a ticket at `pr-open` brings the branch up to date with the PR's base. A draft PR is rebased and force-pushed (with a lease, so it never overwrites someone else's push). A PR out of draft gets a merge commit that rig leaves for you to push, since a reviewer may be reading its commits; the board shows `push the merge` until you do. When the rebase or merge stops on conflicts, rig runs the `resolve` skill with it still in progress (without one, rig undoes it). The skill resolves the conflicts, runs the tests, and adds a section that says what conflicted and how it resolved each one:
 
 ```
 ## Rebase on <base> (at <commit>)
@@ -57,6 +57,7 @@ The board's Ticket panel lists each step and whether it is done:
 | plan | Status is past `planning` and `revise` | ready to approve (`p`), or revising |
 | build | Status is past `building` | the text after `building`, such as `phase 2/3` |
 | self-review | `Self-review` covers HEAD | `running` while Status is `review` |
+| pushed | the branch has no commits the PR lacks; shown only when it has some | push them (`git push`) |
 | you | your mark (`m`) covers HEAD | `r` reviews, `m` marks |
 | tests | `test.md` is ready at HEAD | `t` builds them |
 | verify | `verify.md` passed at HEAD | |

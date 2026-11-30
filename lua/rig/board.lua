@@ -158,6 +158,8 @@ local function turn(t)
       if building_tests then return "agent", "building tests", tests.time end
       return "agent", "verifying", t.verify.time
     end
+    -- rig never pushes a merge to a PR out of draft, so it waits on you.
+    if t.merge and t.unpushed > 0 then return "you", "push the merge", t.commit_time end
     local tested = same_commit(t.head, tests.at)
     if t.head and t.head ~= t.reviewed then
       return "you", (tested and "test" or "review code") .. verified(t, t.head), t.commit_time
@@ -264,7 +266,8 @@ local function items(dash)
     if def.parent then
       local dir = vim.fn.expand(def.path)
       jobs[name] = {
-        log = vim.system({ "git", "-C", dir, "log", "-1", "--format=%H %ct" }, { text = true }),
+        log = vim.system({ "git", "-C", dir, "log", "-1", "--format=%H %ct %P" }, { text = true }),
+        unpushed = vim.system({ "git", "-C", dir, "rev-list", "--count", "@{upstream}..HEAD" }, { text = true }),
         branch = vim.system({ "git", "-C", dir, "symbolic-ref", "--short", "-q", "HEAD" }, { text = true }),
       }
     end
@@ -277,7 +280,7 @@ local function items(dash)
       -- A state file outlives a session that was killed, so only a running one counts.
       local agent = running and claude.state(dir) or nil
       local log = jobs[name].log:wait().stdout or ""
-      local head, commit_time = log:match("^(%x+) (%d+)")
+      local head, commit_time, parents = log:match("^(%x+) (%d+) ?([^\n]*)")
       local branch = vim.trim(jobs[name].branch:wait().stdout or "")
       local ok, rv = pcall(vim.json.decode, read(ticket_file(dir, "review.json")) or "")
       rv = ok and type(rv) == "table" and rv or nil
@@ -287,6 +290,10 @@ local function items(dash)
         running = running,
         head = head,
         commit_time = tonumber(commit_time),
+        -- Commits on the branch that its PR doesn't have yet, and whether
+        -- HEAD is a merge (rig rebase on a PR out of draft makes one).
+        unpushed = tonumber(vim.trim(jobs[name].unpushed:wait().stdout or "")) or 0,
+        merge = (parents or ""):find(" ") ~= nil,
         reviewed = vim.trim(read(ticket_file(dir, "reviewed")) or ""),
         reviewed_time = mtime(ticket_file(dir, "reviewed")),
         created = rv and mtime(ticket_file(dir, "review.json")),
@@ -338,6 +345,8 @@ local function items(dash)
         branch = branch,
         head = head,
         commit_time = t.commit_time,
+        unpushed = t.unpushed,
+        merge = t.merge,
         reviewed = t.reviewed,
         review_plan = t.review_plan,
         verify = t.verify,
@@ -441,6 +450,11 @@ local function ticket_rows(out, item, info)
   end
   if info and info.number then
     table.insert(out, row("PR", { "#" .. info.number, "RigDashNumber" }, info.draft and { " draft", "RigDashDim" }))
+  end
+  if (item.unpushed or 0) > 0 then
+    local n = item.unpushed
+    table.insert(out, row("pushed", { "✗ ", "RigDashBad" },
+      { ("%s%d commit%s not on the PR"):format(item.merge and "merged; " or "", n, n == 1 and "" or "s"), "RigDashDim" }))
   end
   table.insert(out, board_piece("you", head, item.reviewed ~= "" and item.reviewed or nil, "r reviews, m marks"))
   local tests = item.tests or {}
