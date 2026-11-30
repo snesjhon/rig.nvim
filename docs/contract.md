@@ -75,7 +75,7 @@ Comments: <ISO time, UTC, of the newest PR review or comment the plan has read>
 
 `drafting` and `ask` mean the agent is on it; `ready` means the plan for the commit in `Round` is done.
 
-rig checks out the commit to review before starting the skill: the PR's newest push for round 1 (`rig plan`), and again for each later round (`rig update`). `rig update` starts a round when the PR has new commits or comments newer than `Comments`. The skill reviews what is checked out.
+rig checks out the commit to review before starting the skill: the PR's newest push for round 1 (`rig plan`), and again for each later round (`rig update`). `rig update` starts a round when the PR has new commits or comments newer than `Comments`. The skill reviews what is checked out. When the author rebased or merged the base in since the last round, the round says so, and how any conflicts were resolved.
 
 ### test.md (test skill, optional)
 
