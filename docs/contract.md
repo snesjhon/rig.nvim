@@ -51,7 +51,9 @@ The board's Ticket panel lists each step and whether it is done:
 | you | your mark (`m`) covers HEAD | `r` reviews, `m` marks |
 | tests | `test.md` is ready at HEAD | `t` builds them |
 | verify | `verify.md` passed at HEAD | |
-| ready | the PR is out of draft | | Skills with `needs = "pr-open"` (and `revise`) run only at `pr-open`, so rig never types into an agent that is still working. In a `rig review` worktree, which has no plan, they run unless `review.md` says `Status: drafting` or `ask`.
+| ready | the PR is out of draft | |
+
+Skills with `needs = "pr-open"` (and `revise`) run only at `pr-open`, so rig never types into an agent that is still working. In a `rig review` worktree, which has no plan, they run unless `review.md` says `Status: drafting` or `ask`.
 
 ### review.md (review-plan skill)
 
