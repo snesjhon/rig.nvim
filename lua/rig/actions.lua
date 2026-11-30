@@ -430,10 +430,6 @@ local function restack(t, ui)
     end
     lease = vim.trim(git(t.dir, { "rev-parse", "@{upstream}" }).stdout or "")
   end
-  -- The skill reads the notes, so it learns the branch moved, and so does a later replan.
-  local notes = files.read(t.dir, "notes.md") or ""
-  files.write(t.dir, "notes.md", notes .. (notes ~= "" and not notes:match("\n$") and "\n" or "")
-    .. ("\n%s merged into %s. rig replan moved the branch's own commits onto %s.\n"):format(url, parent.baseRefName, base))
   done = ui.busy("moving the branch onto " .. base)
   r = git(t.dir, { "rebase", "-q", "--onto", base, fork })
   done()

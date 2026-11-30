@@ -218,7 +218,8 @@ end
 -- --on <PR URL> stacks the work on that PR: the branch starts from the PR's
 -- branch while it is open, or from its base once merged, and .rig/base names
 -- that base for the skill to open its PR against. .rig/on keeps the PR's URL,
--- so rig replan can move the branch off it once it merges.
+-- where the skill learns what the branch builds on, and rig replan finds the
+-- PR to move the branch off once it merges. notes.md holds only the user's words.
 function M.ticket(args)
   local use = "usage: rig ticket <id or URL> [-n name | -b branch] [--on <PR URL>] [instructions...]"
   local id = ticket_id(args[1])
@@ -238,18 +239,14 @@ function M.ticket(args)
     i = i + 2
   end
   local notes = table.concat(args, " ", i)
-  local from, remote, parent
+  local from, remote
   if on then
     local pr_url, pr = pr_view(on, "headRefName,headRepositoryOwner,baseRefName,state", use)
     if pr.state == "OPEN" then
       fetch_head(root, pr_url, pr)
       from, remote = pr.headRefName, "origin"
-      parent = ("This builds on %s, which is still open. The branch starts from its branch %s, "
-        .. "so plan only this ticket's work on top of it."):format(pr_url, pr.headRefName)
     elseif pr.state == "MERGED" then
       from = pr.baseRefName
-      parent = ("This builds on %s, already merged into %s, where the branch starts. "
-        .. "Plan only this ticket's work on top of it."):format(pr_url, pr.baseRefName)
     else
       fail(pr_url .. " is closed without merging")
     end
@@ -261,7 +258,6 @@ function M.ticket(args)
   if on then
     files.write(dir, "base", on.base .. "\n")
     files.write(dir, "on", on.url .. "\n")
-    notes = notes ~= "" and notes .. "\n\n" .. parent or parent
   end
   start(name, dir, cmd .. " " .. id, notes)
 end
