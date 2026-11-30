@@ -13,6 +13,8 @@ rig review <PR URL> [-n name]    open the code review of someone else's PR, maki
 On a worktree, by default the git worktree this shell is in (board key in brackets):
 rig plan [name]                  [p] open the plan, or the review plan when reviewing
 rig update [name]                [u] bring the PR's new commits and comments into the plan (review plan when reviewing)
+rig rebase [name]                [b] bring your PR up to date with its base: rebase and push a draft,
+                                 merge a ready PR for you to push
 rig review [name]                [r] open the code review
 rig mark [name]                  [m] mark the code reviewed
 rig pr [name]                    [o] open the PR in the browser
@@ -59,7 +61,7 @@ local function dispatch(args)
   if cmd == "names" then return names(args) end
   local worktree = require("rig.worktree")
   if cmd == "dash" then return worktree.dash(args) end
-  -- The board's actions (lua/rig/actions.lua): new, ticket, adopt, review, plan, update, mark, pr, ready, park, rm.
+  -- The board's actions (lua/rig/actions.lua): new, ticket, adopt, review, plan, update, rebase, mark, pr, ready, park, rm.
   local action = require("rig.actions").command(cmd)
   if action then return require("rig.actions").cli(action, args) end
   -- revise and review-plan are always skill names, so a missing one says so.

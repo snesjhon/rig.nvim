@@ -262,6 +262,103 @@ local function update(t, ui)
   ui.skill("review-plan", "updating the review plan")
 end
 
+-- "rebase" or "merge" when one is stopped partway in worktree `dir`, else nil.
+local function in_progress(dir)
+  for _, p in ipairs({ { "rebase-merge", "rebase" }, { "rebase-apply", "rebase" }, { "MERGE_HEAD", "merge" } }) do
+    local path = vim.trim(git(dir, { "rev-parse", "--path-format=absolute", "--git-path", p[1] }).stdout or "")
+    if path ~= "" and vim.uv.fs_stat(path) then return p[2] end
+  end
+end
+
+-- After a rebase or merge (`kind`) that failed with result `r`: conflicts go
+-- to the resolve skill, which fixes them and notes how in the plan. Without
+-- one, rig undoes the rebase or merge, so the worktree isn't left halfway.
+local function conflicts(t, ui, kind, r)
+  if in_progress(t.dir) ~= kind then
+    return ui.fail(("couldn't %s: %s"):format(kind, vim.trim(r.stderr ~= "" and r.stderr or r.stdout)))
+  end
+  if not t.skills.resolve then
+    git(t.dir, { kind, "--abort" })
+    return ui.fail(("the %s hit conflicts, so rig undid it; add a resolve skill to the rig config, or fix them yourself"):format(kind))
+  end
+  ui.skill("resolve", ("the %s hit conflicts; the agent is resolving them"):format(kind))
+end
+
+-- `rig rebase`: brings your PR's branch up to date with its base. A draft is
+-- rebased and force-pushed, since nobody reviews it yet. Once out of draft
+-- someone may be reviewing its commits, so it gets a merge commit instead, and
+-- the push is yours to make.
+local function rebase(t, ui)
+  if t.review then return ui.fail("this worktree reviews someone else's PR; u brings in the author's changes") end
+  if t.agent == "working" then return ui.warn("the agent is still on it") end
+  if t.plan.status ~= "pr-open" or not t.pr then
+    return ui.fail(("%s has no open PR to rebase (%s)"):format(t.name, t.plan.status and "Status: " .. t.plan.status or "no plan"))
+  end
+  local stuck = in_progress(t.dir)
+  if stuck then return ui.fail(("a %s is stopped partway; finish it or run git %s --abort"):format(stuck, stuck)) end
+  if vim.trim(git(t.dir, { "status", "--porcelain", "-uno" }).stdout or "") ~= "" then
+    return ui.fail("the worktree has local changes; stash or discard them first")
+  end
+  local done = ui.busy("reading the PR")
+  local r = vim.system({ "gh", "pr", "view", t.pr, "--json", "isDraft,baseRefName" }, { text = true }):wait()
+  done()
+  local pr = r.code == 0 and decode(r.stdout)
+  if not (pr and type(pr.baseRefName) == "string") then
+    return ui.fail("couldn't read the PR: " .. vim.trim(r.stderr or ""))
+  end
+  -- The PR targets upstream when there is one; origin is your fork.
+  local remotes = vim.split(git(t.dir, { "remote" }).stdout or "", "\n", { trimempty = true })
+  local base_remote = vim.tbl_contains(remotes, "upstream") and "upstream" or "origin"
+  local base = base_remote .. "/" .. pr.baseRefName
+  done = ui.busy("fetching " .. base)
+  local fetched = git(t.dir, { "fetch", "-q", "origin" })
+  if fetched.code == 0 and base_remote ~= "origin" then
+    fetched = git(t.dir, { "fetch", "-q", base_remote, pr.baseRefName })
+  end
+  done()
+  if fetched.code ~= 0 then return ui.fail("couldn't fetch: " .. vim.trim(fetched.stderr)) end
+  if git(t.dir, { "rev-parse", "-q", "--verify", base }).code ~= 0 then return ui.fail("no branch " .. base) end
+  -- Catch up with the PR first, so the rebase or merge starts from what it has.
+  local upstream = vim.trim(git(t.dir, { "rev-parse", "-q", "--abbrev-ref", "@{upstream}" }).stdout or "")
+  local remote, branch = upstream:match("^([^/]+)/(.+)$")
+  if not remote then return ui.fail("the branch has no upstream to push to") end
+  local counts = vim.trim(git(t.dir, { "rev-list", "--left-right", "--count", "HEAD...@{upstream}" }).stdout or "")
+  local ahead, behind = counts:match("^(%d+)%s+(%d+)$")
+  ahead, behind = tonumber(ahead) or 0, tonumber(behind) or 0
+  if ahead > 0 and behind > 0 then
+    return ui.fail("the branch and the PR have both moved on; rebase or merge them yourself first")
+  end
+  if ahead > 0 then
+    return ui.fail(("the branch has %d commit%s the PR doesn't; push first"):format(ahead, ahead == 1 and "" or "s"))
+  end
+  if behind > 0 then
+    local ff = git(t.dir, { "merge", "-q", "--ff-only", "@{upstream}" })
+    if ff.code ~= 0 then return ui.fail("couldn't pull the PR's new commits: " .. vim.trim(ff.stderr)) end
+  end
+  if vim.trim(git(t.dir, { "rev-list", "--count", "HEAD.." .. base }).stdout or "") == "0" then
+    return ui.warn("already up to date with " .. base)
+  end
+  if pr.isDraft then
+    local lease = vim.trim(git(t.dir, { "rev-parse", "@{upstream}" }).stdout or "")
+    done = ui.busy("rebasing on " .. base)
+    r = git(t.dir, { "rebase", "-q", base })
+    done()
+    if r.code ~= 0 then return conflicts(t, ui, "rebase", r) end
+    -- The lease refuses the push when someone else pushed since the fetch.
+    done = ui.busy("pushing the rebase")
+    local p = git(t.dir, { "push", "-q", ("--force-with-lease=%s:%s"):format(branch, lease), remote, "HEAD:" .. branch })
+    done()
+    if p.code ~= 0 then return ui.fail("rebased, but couldn't push: " .. vim.trim(p.stderr)) end
+    if ui.pr_changed then ui.pr_changed(t.pr) end
+    return ui.ok(("rebased on %s and pushed"):format(base))
+  end
+  done = ui.busy("merging " .. base)
+  r = git(t.dir, { "merge", "-q", "--no-edit", base })
+  done()
+  if r.code ~= 0 then return conflicts(t, ui, "merge", r) end
+  ui.ok(("merged %s; push when ready"):format(base))
+end
+
 -- Opens the worktree's code review (see lua/rig/open.lua), at the commit
 -- checked out, which update moves.
 local function review(t, ui)
@@ -363,6 +460,7 @@ end
 M.list = {
   { verb = "plan", key = "p", run = plan, desc = "open plan (review plan when reviewing)" },
   { verb = "update", key = "u", run = update, desc = "bring the PR's new commits and comments into the plan" },
+  { verb = "rebase", key = "b", run = rebase, desc = "bring your PR up to date with its base (rebase a draft, merge once ready)" },
   { verb = "review", key = "r", run = review, cli = review_cli, desc = "review code" },
   { verb = "mark", key = "m", run = mark, desc = "mark code reviewed" },
   { verb = "pr", key = "o", run = pr, desc = "open PR in browser" },

@@ -54,6 +54,7 @@ return {
         ticket = "/gh-ticket",               -- rig ticket <id>
         adopt = "/gh-ticket adopt",          -- rig adopt <PR URL>
         revise = "/gh-ticket revise",        -- send your review to the agent
+        resolve = { "/gh-ticket resolve", needs = "pr-open" }, -- fix the conflicts rig rebase hits
         ["review-plan"] = "/gh-pr-review",   -- plan a review of a teammate's PR
         test = { "/gh-ticket test", needs = "pr-open", key = "t", desc = "build and test" },
       },
@@ -89,6 +90,7 @@ rig dash                          the board
 On a worktree, by default the one this shell is in. Each is also a board key:
 rig plan [name]                   p  open the plan (the review plan when reviewing)
 rig update [name]                 u  bring the PR's new commits and comments into the plan (review plan when reviewing)
+rig rebase [name]                 b  bring your PR up to date with its base: rebase and push a draft, merge a ready PR for you to push
 rig review [name]                 r  open the code review
 rig mark [name]                   m  mark the code reviewed
 rig pr [name]                     o  open the PR in the browser

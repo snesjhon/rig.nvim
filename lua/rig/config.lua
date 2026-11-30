@@ -24,7 +24,8 @@
 -- These names have a set use: ticket (rig ticket, with the ticket id), adopt (rig
 -- adopt, with the PR URL), review-plan (rig review worktrees, writes .rig/review.md; p
 -- runs it for the first round, update for each next one),
--- and revise (sends your review of the worktree's PR to the agent). Any other name
+-- revise (sends your review of the worktree's PR to the agent), and resolve (fixes
+-- the conflicts rig rebase stops on, and notes how in the plan). Any other name
 -- is a command of its own: `rig <name> [worktree] [url]`.
 local M = {}
 
