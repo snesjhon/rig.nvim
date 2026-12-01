@@ -7,6 +7,7 @@ local files = require("rig.files")
 local claude = require("rig.dash.claude")
 local actions = require("rig.actions")
 local ago = require("rig.dash").ago
+local runs = require("rig.runs")
 local M = {}
 
 -- The board's sections, each with its step columns, in pipeline order.
@@ -322,52 +323,44 @@ local function review_steps(item)
 end
 
 -- What each reason in turn() and review_turn() asks of you: the key that does
--- it and its label in the key bar, the step it belongs to, why it waits on
--- you, and who waits on it. A key of "⏎" means jumping into the session.
+-- it and its label in the key bar, the step it belongs to, and why it waits
+-- on you. A key of "⏎" means jumping into the session.
 local ticket_next = {
-  ["plan ready"] = { key = "p", label = "approve the plan", step = "plan", why = "The agent wrote a plan and waits for you to approve it.", unblocks = "the agent" },
+  ["plan ready"] = { key = "p", label = "approve the plan", step = "plan", why = "The agent wrote a plan and waits for you to approve it." },
   ["review code"] = { key = "r", label = "review the code", step = "you", why = "The branch has commits you haven't reviewed. r opens the review, m marks it done." },
   test = { key = "⏎", label = "work through the tests", step = "you", why = "The test kit covers HEAD. Work through test.md, then m marks the code reviewed." },
   ["push the merge"] = { key = "git push", label = "in the session", step = "push",
-    why = "rig merged the base into this ready PR and left it for you to push, since reviewers may be reading its commits.", unblocks = "reviewers" },
-  ["new comments"] = { key = "u", label = "answer the comments", why = "Teammates commented since the agent last read the PR. u has the agent respond.", unblocks = "teammates" },
+    why = "rig merged the base into this ready PR and left it for you to push, since reviewers may be reading its commits." },
+  ["new comments"] = { key = "u", label = "answer the comments", why = "Teammates commented since the agent last read the PR. u has the agent respond." },
   ["build tests"] = { key = "t", label = "build the tests", step = "tests", why = "You reviewed the code. The test kit comes next." },
-  ["mark ready"] = { key = "y", label = "mark ready", step = "ready", why = "Reviewed and tested. y takes the PR out of draft.", unblocks = "reviewers" },
-  ["tests stopped"] = { key = "⏎", label = "see why tests stopped", step = "tests", why = "The agent stopped before the test kit was ready.", unblocks = "the agent" },
-  ["verify stopped"] = { key = "⏎", label = "see why verify stopped", step = "verify", why = "The agent stopped before verify finished.", unblocks = "the agent" },
+  ["mark ready"] = { key = "y", label = "mark ready", step = "ready", why = "Reviewed and tested. y takes the PR out of draft." },
+  ["tests stopped"] = { key = "⏎", label = "see why tests stopped", step = "tests", why = "The agent stopped before the test kit was ready." },
+  ["verify stopped"] = { key = "⏎", label = "see why verify stopped", step = "verify", why = "The agent stopped before verify finished." },
 }
 
 local review_next = {
   ["to review"] = { key = "p", label = "write the review plan", step = "plan", why = "No review plan yet. p has the agent write one." },
   ["read plan"] = { key = "p", label = "read the plan", step = "you", why = "The review plan covers the PR's newest commit. p opens it, r walks the code." },
   test = { key = "⏎", label = "work through the tests", step = "you", why = "The test kit covers the PR's newest commit. Work through test.md." },
-  ["new commits"] = { key = "u", label = "start the next round", why = "The author pushed since your last review. u starts the next round.", unblocks = "the author" },
-  ["new replies"] = { key = "u", label = "start the next round", why = "The author replied since the plan's last round. u starts the next round.", unblocks = "the author" },
+  ["new commits"] = { key = "u", label = "start the next round", why = "The author pushed since your last review. u starts the next round." },
+  ["new replies"] = { key = "u", label = "start the next round", why = "The author replied since the plan's last round. u starts the next round." },
   ["tests stopped"] = ticket_next["tests stopped"],
   ["verify stopped"] = ticket_next["verify stopped"],
 }
 
--- Lower ranks come first in Next up: an idle agent first, then a teammate
--- waiting on you, then the rest.
-local function rank(unblocks)
-  if unblocks == "the agent" then return 1 end
-  if unblocks then return 2 end
-  return 3
-end
-
--- item.next: { text, key, label, why, unblocks }, and the matching step marked as yours.
+-- item.next: { text, key, label, why }, and the matching step marked as yours.
 local function next_action(item)
   local reason = item.reason or ""
   if item.turn ~= "you" then return { text = reason } end
   local bare = reason:gsub(", verif.*$", "")
   local n = (item.review and review_next or ticket_next)[bare]
   if not n and item.agent == "waiting" then
-    n = { key = "⏎", label = "answer Claude", why = "Claude is waiting on you" .. (item.agent_info and item.agent_info.message and ": " .. item.agent_info.message or "."), unblocks = "the agent" }
+    n = { key = "⏎", label = "answer Claude", why = "Claude is waiting on you" .. (item.agent_info and item.agent_info.message and ": " .. item.agent_info.message or ".") }
   elseif not n and (bare:match("^stopped: ") or bare:match("^session down: ")) then
     local s = item.stage or ""
-    n = { key = "⏎", label = "see why it stopped", step = s == "review" and "self" or "build", why = "The agent stopped partway through. Jump in to see why.", unblocks = "the agent" }
+    n = { key = "⏎", label = "see why it stopped", step = s == "review" and "self" or "build", why = "The agent stopped partway through. Jump in to see why." }
   elseif not n and bare:match("^plan stopped") then
-    n = { key = "p", label = "restart the review plan", step = "plan", why = "The review plan stopped partway. p restarts it.", unblocks = "the agent" }
+    n = { key = "p", label = "restart the review plan", step = "plan", why = "The review plan stopped partway. p restarts it." }
   end
   n = n or { key = "⏎" }
   local key = n.key
@@ -382,7 +375,7 @@ local function next_action(item)
   if bare == "plan ready" and baseline and baseline.key and (item.tests or {}).state ~= "baseline" then
     also = { key = baseline.key, label = "see today's behavior" }
   end
-  return { text = reason, key = key, label = n.label, why = n.why, unblocks = n.unblocks, also = also }
+  return { text = reason, key = key, label = n.label, why = n.why, also = also }
 end
 
 local signature = actions.signature
@@ -425,18 +418,6 @@ local function behind(dir, at, head)
     distances[key] = r.code == 0 and tonumber(vim.trim(r.stdout)) or false
   end
   return distances[key] or nil
-end
-
--- What Next up's card lists under the reason: unpushed commits and the PR's state.
-local function facts(item)
-  local out, info = {}, item.pr_info or {}
-  if (item.unpushed or 0) > 0 then table.insert(out, ("branch ↑%d unpushed"):format(item.unpushed)) end
-  if info.number then
-    table.insert(out, "PR #" .. info.number .. (info.draft and " draft" or " ready for review"))
-  end
-  local d = ({ APPROVED = "approved", CHANGES_REQUESTED = "changes requested" })[info.decision or ""]
-  if d then table.insert(out, d) end
-  return out
 end
 
 local function items(dash)
@@ -558,7 +539,6 @@ local function items(dash)
         item.group = "other"
       end
       item.next = next_action(item)
-      item.rank = rank(item.next.unblocks)
       item.repo, item.fetched, item.reviewed_time = def.parent, t.pr and t.pr.at, t.reviewed_time
       if item.group == "other" then
         item.next.text = "plain worktree, " .. (running and "no plan or PR" or "session stopped")
@@ -566,7 +546,8 @@ local function items(dash)
       for _, s in ipairs(item.steps or {}) do
         if s.at and (s.state == "old" or s.state == "you") then s.behind = behind(dir, s.at, rv and t.pr and t.pr.head or head) end
       end
-      item.facts = facts(item)
+      item.runs_def = def.runs
+      item.runs = runs.states(name, dir, def.runs or {}, running)
       table.insert(list, item)
     end
   end
@@ -1086,6 +1067,26 @@ local function skill_keys()
   return list
 end
 
+-- Keys for the runs in the config, each starting the run with that key on the
+-- selected worktree. They work on the runs page only.
+local function run_keys()
+  local found, list = {}, {}
+  for _, def in pairs(require("rig.config").sessions()) do
+    for _, r in ipairs(def.runs or {}) do
+      if r.key and not found[r.key] then
+        found[r.key] = true
+        table.insert(list, { r.key, function(item, dash)
+          if not item then return end
+          for _, mine in ipairs(item.runs_def or {}) do
+            if mine.key == r.key then return runs.start(item, mine.name, dash) end
+          end
+        end, desc = "start " .. r.name, run = r.name })
+      end
+    end
+  end
+  return list
+end
+
 -- opts.float: it runs in a session's float (rig dash --float).
 function M.open(opts)
   float = opts and opts.float or false
@@ -1095,6 +1096,11 @@ function M.open(opts)
   local all = vim.list_extend(vim.list_extend({}, keys), skill_keys())
   require("rig.dash").open({
     groups = groups, items = items, details = details, keys = all,
+    runs = {
+      keys = run_keys(),
+      open = function(item, name) runs.open(item, name, float) end,
+      stop = runs.stop,
+    },
   })
 end
 
