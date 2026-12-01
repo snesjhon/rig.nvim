@@ -224,6 +224,61 @@ local function flatten(given)
   return lines, marks
 end
 
+-- A bordered float over the dashboard, centered and sized to `given` (lines as
+-- in flatten). `keys` maps lhs to a function; esc and q close it. Returns a
+-- function that closes it.
+local function popup(title, given, keys)
+  local buf = scratch()
+  local lines, marks = flatten(given)
+  set_lines(buf, lines)
+  for _, m in ipairs(marks) do
+    pcall(vim.api.nvim_buf_set_extmark, buf, ns, m[1], m[2], { end_col = m[3], hl_group = m[4] })
+  end
+  local w = 0
+  for _, line in ipairs(lines) do
+    w = math.max(w, width(line) + 2)
+  end
+  local win = vim.api.nvim_open_win(buf, true, {
+    relative = "editor",
+    row = math.floor((vim.o.lines - #lines) / 2),
+    col = math.floor((vim.o.columns - w) / 2),
+    width = w,
+    height = #lines,
+    border = "rounded",
+    title = " " .. title .. " ",
+    zindex = 20,
+  })
+  local function close() pcall(vim.api.nvim_win_close, win, true) end
+  for _, l in ipairs({ "q", "<Esc>" }) do
+    vim.keymap.set("n", l, close, { buffer = buf, nowait = true })
+  end
+  for lhs, fn in pairs(keys or {}) do
+    vim.keymap.set("n", lhs, function()
+      close()
+      fn()
+    end, { buffer = buf, nowait = true })
+  end
+  return close
+end
+
+-- A menu of `choices`, each { key, label, note, run }: pressing a choice's key
+-- closes the menu and runs it.
+function M.menu(title, choices)
+  local lines, keys = { "" }, {}
+  local labelw = 0
+  for _, c in ipairs(choices) do
+    labelw = math.max(labelw, width(c.label))
+  end
+  for _, c in ipairs(choices) do
+    table.insert(lines, { { "  " }, { " " .. c.key .. " ", "RigDashKey" }, { "  " }, { pad(c.label, labelw), "RigDashBold" },
+      { "   " }, { c.note or "", "RigDashDim" } })
+    table.insert(lines, "")
+    keys[c.key] = c.run
+  end
+  table.insert(lines, { { "  esc cancels", "RigDashDim" } })
+  popup(title, lines, keys)
+end
+
 -- Most recently active first. Items without a time go last, by name.
 local function newest(a, b)
   local x, y = a.since or -math.huge, b.since or -math.huge

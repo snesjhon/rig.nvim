@@ -12,6 +12,8 @@
 --           the actions that create a worktree
 --   prompt  for actions that create a worktree: what the board asks for, then
 --           passes to `rig <verb>`
+--   start   for those same actions: their key in the board's Start menu (n),
+--           with label and note shown beside it
 --   skill   true when the verb is a skill name from the config (rig revise), so
 --           the command runs it as a skill and config may define it
 local cli = require("mux.cli")
@@ -587,14 +589,16 @@ M.list = {
   { verb = "pr", key = "o", run = pr, desc = "open PR in browser" },
   { verb = "ready", key = "y", run = ready, desc = "mark your draft PR ready for review" },
   { verb = "revise", key = "s", run = revise, skill = true, desc = "send your review to the agent (rig revise)" },
-  { verb = "ticket", key = "n", prompt = "Ticket (id or URL), then any instructions: ", cli = worktree("ticket"),
-    desc = "start a ticket with the agent" },
-  { verb = "adopt", key = "a", prompt = "Your PR's URL, then any instructions: ", cli = worktree("adopt"),
-    desc = "adopt one of your PRs" },
+  -- The Start menu's choices (n on the board): start is the choice's key there.
+  { verb = "ticket", start = "t", label = "Ticket", note = "The agent plans it, builds it and opens a draft PR.",
+    prompt = "Ticket id or URL, then any notes: ", cli = worktree("ticket"), desc = "start a ticket with the agent" },
   -- The same command as r: given a PR URL, rig review finds or makes its worktree.
-  { verb = "review", key = "v", prompt = "PR URL to review: ", desc = "review someone else's PR" },
-  { verb = "new", key = "w", prompt = "Branch name for a plain worktree: ", cli = worktree("new"),
-    desc = "new worktree without an agent" },
+  { verb = "review", start = "r", label = "Review a teammate's PR", note = "The agent writes a review plan, you walk the code.",
+    prompt = "PR URL to review: ", desc = "review someone else's PR" },
+  { verb = "adopt", start = "a", label = "Adopt one of my PRs", note = "Bring a PR you opened by hand into this flow.",
+    prompt = "Your PR's URL, then any notes: ", cli = worktree("adopt"), desc = "adopt one of your PRs" },
+  { verb = "new", start = "w", label = "Plain worktree", note = "A branch and session, no agent.",
+    prompt = "Branch name: ", cli = worktree("new"), desc = "new worktree without an agent" },
   { verb = "park", key = "x", run = park,
     desc = "park: stop the session and hide it from your turn until something changes (again to unpark)" },
   { verb = "rm", key = "d", run = rm, cli = worktree("rm"), desc = "remove worktree" },
@@ -713,8 +717,13 @@ function M.verbs()
   return list
 end
 
+-- The board keys the actions take, with n for the Start menu.
 function M.keys()
-  return vim.tbl_map(function(a) return a.key end, M.list)
+  local list = { "n" }
+  for _, a in ipairs(M.list) do
+    if a.key then table.insert(list, a.key) end
+  end
+  return list
 end
 
 return M

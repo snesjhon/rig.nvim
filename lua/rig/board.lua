@@ -1025,10 +1025,18 @@ local keys = {
     if not ok then warn(err) end
   end, desc = "jump to session" },
 }
+-- n: one menu for everything that makes a worktree, so those don't each take a key.
+table.insert(keys, { "n", function(item, dash)
+  local choices = {}
+  for _, a in ipairs(actions.list) do
+    if a.start then
+      table.insert(choices, { key = a.start, label = a.label, note = a.note, run = function() start(a)(item, dash) end })
+    end
+  end
+  require("rig.dash").menu("Start new", choices)
+end, desc = "start new: ticket, review, adopt, plain worktree" })
 for _, a in ipairs(actions.list) do
-  if a.prompt then
-    table.insert(keys, { a.key, start(a), desc = a.desc })
-  else
+  if a.key then
     table.insert(keys, { a.key, function(item, dash)
       if item then a.run(item, board_ui(item, dash)) end
     end, desc = a.desc })
