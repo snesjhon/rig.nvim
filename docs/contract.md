@@ -39,16 +39,24 @@ Comments: <ISO time, UTC, of the newest PR review or comment a revision has read
 | `review` | self | the agent's |
 | `pr-open` | push to ready | yours: review code (or test, once the kit covers HEAD), then build tests when the repo has a test skill, then mark the draft ready (`y`); after that, yours again on new teammate comments |
 
-`PR` is the pull request's URL, once there is one. `Self-review` names the commit the agent's own code review last covered; the skill writes it when the review and its fixes are committed. A `## Revision N` heading starts a round of changes on an open PR, and ` (pushed)` at its end closes it.
+`PR` is the pull request's URL, once there is one. `Self-review` names the commit the agent's own code review last covered; the skill writes it when the review and its fixes are committed. Each round of changes on an open PR (revise, respond, rebase, merge) gets its own file, `rounds/NN-<kind>.md`, so `plan.md` only shows the work as it stands now. The plan links every round in a list, and Status stays in the plan:
 
-`rig rebase` on a ticket at `pr-open` brings the branch up to date with the PR's base. A draft PR is rebased and force-pushed (with a lease, so it never overwrites someone else's push). A PR out of draft gets a merge commit that rig leaves for you to push, since a reviewer may be reading its commits; the board shows `push the merge` until you do. When the rebase or merge stops on conflicts, rig runs the `resolve` skill with it still in progress (without one, rig undoes it). The skill resolves the conflicts, runs the tests, and adds a section that says what conflicted and how it resolved each one:
+```
+## Rounds
+1. [Revise: <topic>](rounds/01-revise.md), pushed
+2. [Respond: <topic>](rounds/02-respond.md), open
+```
+
+A revise or respond round is `open` until the skill pushes it, then `pushed`; a rebase or merge round is `done`. While a round is open you answer in its file, then set Status in the plan as usual. `rig replan` rewrites the plan, keeps the Rounds list, and leaves `rounds/` alone.
+
+`rig rebase` on a ticket at `pr-open` brings the branch up to date with the PR's base. A draft PR is rebased and force-pushed (with a lease, so it never overwrites someone else's push). A PR out of draft gets a merge commit that rig leaves for you to push, since a reviewer may be reading its commits; the board shows `push the merge` until you do. When the rebase or merge stops on conflicts, rig runs the `resolve` skill with it still in progress (without one, rig undoes it). The skill resolves the conflicts, runs the tests, and writes a round file that says what conflicted and how it resolved each one, under one of these headings:
 
 ```
 ## Rebase on <base> (at <commit>)
 ## Merge <base> (at <commit>)
 ```
 
-It pushes a rebase when the tests pass, and never pushes a merge. A rebase or merge without conflicts adds no section.
+It pushes a rebase when the tests pass, and never pushes a merge. A rebase or merge without conflicts adds no round.
 
 `rig update` on a ticket at `pr-open` fast-forwards the branch to the PR's newest push, then looks for reviews and comments newer than `Comments` (without it, newer than the commit that was checked out). When a teammate left some it runs `respond`, which takes your new comments too; when only you did, `revise`. The skill writes `Comments` when it reads them, so the next update skips them. When GitHub reports that the PR conflicts with its base, `rig update` says so and points to `rig rebase`.
 
