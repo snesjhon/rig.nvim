@@ -19,6 +19,7 @@ rig replan [name]                [P] reread the ticket and rewrite the plan; a b
                                  PR that has merged first moves onto that PR's base
 rig review [name]               [r] open the code review
 rig mark [name]                  [m] mark the code reviewed
+rig accept [name]                [a] accept a failed verify, so it counts as done (again to undo)
 rig pr [name]                    [o] open the PR in the browser
 rig ready [name]                 [y] mark your draft PR ready for review
 rig revise [name]                [s] send your review to the agent
@@ -63,7 +64,7 @@ local function dispatch(args)
   if cmd == "names" then return names(args) end
   local worktree = require("rig.worktree")
   if cmd == "dash" then return worktree.dash(args) end
-  -- The board's actions (lua/rig/actions.lua): new, ticket, adopt, review, plan, update, rebase, replan, mark, pr, ready, park, rm.
+  -- The board's actions (lua/rig/actions.lua): new, ticket, adopt, review, plan, update, rebase, replan, mark, accept, pr, ready, park, rm.
   local action = require("rig.actions").command(cmd)
   if action then return require("rig.actions").cli(action, args) end
   -- revise and review-plan are always skill names, so a missing one says so.

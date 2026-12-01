@@ -844,6 +844,7 @@ function M.open(opts)
     if n.key and n.label then
       table.insert(list, { n.key == "⏎" and "<CR>" or n.key, n.label, style = "now", own = true })
     end
+    if n.also then table.insert(list, { n.also.key, n.also.label }) end
     if item and n.key ~= "⏎" then table.insert(list, { "<CR>", "open session" }) end
     return list
   end

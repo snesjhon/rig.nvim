@@ -124,11 +124,13 @@ local function pr_info(url, dir, dash)
   return prs[url]
 end
 
--- What a verify result for commit `head` adds to the reason: ", verified" or
--- ", verify failed". Nothing when there is none for that commit.
+-- What a verify result for commit `head` adds to the reason: ", verified",
+-- ", verify accepted" or ", verify failed". Nothing when there is none for
+-- that commit.
 local function verified(t, head)
   local v = t.verify
   if not (v and v.at and head and head:sub(1, #v.at) == v.at) then return "" end
+  if v.accepted then return ", verify accepted" end
   return ({ passed = ", verified", failed = ", verify failed" })[v.state] or ""
 end
 
@@ -239,10 +241,11 @@ local function verify_step(item, head)
   local v = item.verify
   if not v then return { name = "verify", state = "todo", note = "not run" } end
   if v.state == "running" then return { name = "verify", state = "agent", note = "running" } end
+  local note = v.accepted and "failed, you accepted it" or v.state or "?"
   if v.at and same_commit(head, v.at) then
-    return { name = "verify", state = v.state == "passed" and "done" or "fail", at = v.at, note = v.state }
+    return { name = "verify", state = (v.state == "passed" or v.accepted) and "done" or "fail", at = v.at, note = note }
   end
-  return { name = "verify", state = "old", at = v.at, failed = v.state == "failed", note = (v.state or "?") .. " on an older commit" }
+  return { name = "verify", state = "old", at = v.at, failed = v.state == "failed" and not v.accepted, note = note .. " on an older commit" }
 end
 
 -- Your own ticket's steps, in the order it goes through them.
@@ -372,7 +375,9 @@ local function next_action(item)
   for _, step in ipairs(item.steps or {}) do
     if step.name == n.step then step.state = "you" end
   end
-  return { text = reason, key = key, label = n.label, why = n.why, unblocks = n.unblocks }
+  -- A failed verify doesn't hold up the next step, but a can accept it.
+  local also = reason:match(", verify failed$") and { key = "a", label = "accept the failed verify" } or nil
+  return { text = reason, key = key, label = n.label, why = n.why, unblocks = n.unblocks, also = also }
 end
 
 local signature = actions.signature
@@ -796,6 +801,7 @@ local function activity(item, log, upto)
     if v.state == "running" then add(v.time, "◐", "RigDashAge", "verify started")
     else add(v.time, v.state == "passed" and "●" or "✕", v.state == "passed" and "RigDashOk" or "RigDashBad",
       "verify " .. (v.state or "?") .. (v.at and " at " .. short(v.at) or "")) end
+    if v.accepted then add(v.accepted_time, "◆", "RigDashYou", "you accepted the failed verify") end
   end
   local rp = item.review_plan
   local tests = rp and { state = rp.tests, at = rp.tests_at, time = rp.tests_time } or item.tests

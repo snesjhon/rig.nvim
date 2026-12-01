@@ -77,17 +77,24 @@ end
 
 -- The Verify line of verify.md, written by a skill that checks the change in
 -- the running app: "running", or "passed" or "failed" with the commit it ran
--- on. Nil when there is no verify.md.
+-- on. accepted is set when you accepted that failed result (a). Nil when
+-- there is no verify.md.
 function M.verify(dir)
   local text = files.read(dir, "verify.md")
   if not text then return nil end
   text = "\n" .. text
   local stat = vim.uv.fs_stat(files.path(dir, "verify.md"))
-  return {
+  local v = {
     state = text:match("\nVerify: (%a+)"),
     at = text:match("\nVerify: %a+ %(at (%x+)%)"),
     time = stat and stat.mtime.sec,
   }
+  local ok = vim.trim(files.read(dir, "verify-accepted") or "")
+  if v.state == "failed" and v.at and ok ~= "" and M.same_commit(ok, v.at) then
+    local okstat = vim.uv.fs_stat(files.path(dir, "verify-accepted"))
+    v.accepted, v.accepted_time = true, okstat and okstat.mtime.sec
+  end
+  return v
 end
 
 -- What a parked worktree waits on: a new stage, commit, PR push, test kit,
@@ -481,6 +488,21 @@ local function mark(t, ui)
   ui.ok(("marked %s reviewed at %s"):format(t.name or t.dir, head:sub(1, 11)))
 end
 
+-- Accepts a failed verify, so the board counts it as done for the commit it
+-- checked; again undoes it. A new verify result replaces it.
+local function accept(t, ui)
+  local v = M.verify(t.dir)
+  if v and v.accepted then
+    os.remove(files.path(t.dir, "verify-accepted"))
+    return ui.ok("took back accepting the failed verify")
+  end
+  if not (v and v.state == "failed" and v.at) then return ui.fail("no failed verify to accept") end
+  if not pcall(files.write, t.dir, "verify-accepted", v.at .. "\n") then
+    return ui.fail("couldn't accept the verify for " .. (t.name or t.dir))
+  end
+  ui.ok(("accepted the failed verify at %s"):format(v.at:sub(1, 11)))
+end
+
 local function pr(t, ui)
   if not t.pr then return ui.fail("no PR yet") end
   local job, err = vim.ui.open(t.pr)
@@ -586,6 +608,7 @@ M.list = {
   { verb = "replan", key = "P", group = "plan", run = replan_board, cli = replan_cli, desc = "rewrite it from the ticket" },
   { verb = "review", key = "r", group = "check", run = review, cli = review_cli, desc = "review the code" },
   { verb = "mark", key = "m", group = "check", run = mark, desc = "mark it reviewed" },
+  { verb = "accept", key = "a", group = "check", run = accept, desc = "accept a failed verify (again to undo)" },
   { verb = "pr", key = "o", group = "pr", run = pr, desc = "open in the browser" },
   { verb = "ready", key = "y", group = "pr", run = ready, desc = "mark ready for review" },
   { verb = "revise", key = "s", group = "check", run = revise, skill = true, desc = "send my review to the agent" },

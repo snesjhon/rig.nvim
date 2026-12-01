@@ -64,7 +64,7 @@ The board shows a ticket's steps as a row of glyphs: `●` done, `◐` the agent
 | push | the branch has no commits the PR lacks | push them (`git push`) |
 | you | your mark (`m`) covers HEAD | `r` reviews, `m` marks |
 | tests | `test.md` is ready at HEAD | `t` builds them |
-| verify | `verify.md` passed at HEAD | |
+| verify | `verify.md` passed at HEAD, or failed and you accepted it (`a`) | |
 | ready | the PR is out of draft | |
 
 Skills with `needs = "pr-open"` (and `revise`) run only at `pr-open`, so rig never types into an agent that is still working. In a `rig review` worktree, which has no plan, they run unless `review.md` says `Status: drafting` or `ask`.
@@ -100,6 +100,8 @@ Verify: <running | passed | failed> (at <commit>)
 ```
 
 The skill writes `Verify: running` when it starts and `passed` or `failed` with the commit it checked as its last edit. The rest of the file is the skill's, such as what it checked and what it couldn't. The board shows `verifying` while it runs, adds `verified` or `verify failed` to the step when the result is for the newest commit (`review code, verified`, `test, verify failed`), and lists an older result as older. A new result ends parking.
+
+When verify fails but you're fine with it, `a` (`rig accept`) writes the commit it checked to `.rig/verify-accepted`. The board then shows the step as done and the reason as `verify accepted`. It holds only for that result: a new verify at another commit needs its own. `a` again takes it back.
 
 In a `rig review` worktree, the board reads the `Status`, `Round` and `Tests` lines, with `walkthrough.json`'s `head`, to show each step (plan, walk, tests, verify, you) as current or not for the PR's newest commit, and to name what waits on you:
 
