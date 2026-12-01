@@ -28,16 +28,14 @@ local function read(file)
   return text
 end
 
--- The Status, PR, Self-review and Comments lines, first heading, and last
--- Revision heading of the worktree's plan, and when it last changed.
+-- The Status, PR, Self-review and Comments lines and first heading of the
+-- worktree's plan, and when it last changed.
 local function read_plan(dir)
   local file = ticket_file(dir, "plan.md")
   local text = read(file)
   if not text then return {} end
   text = "\n" .. text
   local stat = vim.uv.fs_stat(file)
-  local revision
-  for r in text:gmatch("\n## (Revision %d+[^\n]*)") do revision = r end
   return {
     file = file,
     status = text:match("\nStatus: ([^\n]*)"),
@@ -45,7 +43,6 @@ local function read_plan(dir)
     heading = text:match("\n# ([^\n]+)"),
     self_review = text:match("\nSelf%-review: done %(at (%x+)%)"),
     comments = text:match("\nComments: (%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%dZ)"),
-    revision = revision,
     time = stat and stat.mtime.sec,
   }
 end
