@@ -1,8 +1,8 @@
--- A dashboard for overseeing agents, laid out in bordered panels. Two views of
--- the same items: an inbox of what is waiting on you, one panel per whose turn
--- it is, and a board with one column per stage. A Details panel shows the
--- selected item, and keys act on it. The caller says what the items are and what each key does (see
--- M.open), so the dashboard works with any setup.
+-- A dashboard for overseeing agents, laid out in bordered panels. The board
+-- lists every item in one table, a row each with its pipeline steps as glyphs
+-- and what waits on you, with a Details panel for the selected item below. The
+-- caller says what the items are and what each key does (see M.open), so the
+-- dashboard works with any setup.
 local M = {}
 
 local ns = vim.api.nvim_create_namespace("rig.dash")
@@ -30,6 +30,7 @@ local function pad(s, w) return s .. string.rep(" ", math.max(w - width(s), 0)) 
 
 -- `s` cut to `w` columns, ending in … when it had to be cut.
 local function fit(s, w)
+  if w <= 0 then return "" end
   if width(s) <= w then return pad(s, w) end
   local out = ""
   for _, ch in ipairs(vim.fn.split(s, "\\zs")) do
@@ -58,11 +59,20 @@ local function age(item)
   return M.ago(item.since), "RigDashAge"
 end
 
-local function name_hl() return "RigDashName" end
+-- One glyph per step state, shared with the caller's Details text so both
+-- read the same.
+M.glyphs = {
+  done = { "●", "RigDashOk" },
+  agent = { "◐", "RigDashAge" },
+  you = { "◆", "RigDashYou" },
+  fail = { "✕", "RigDashBad" },
+  old = { "○", "RigDashDim" },
+  todo = { "·", "RigDashDim" },
+}
+
+local turns = { you = { "◆ you", "RigDashYou" }, agent = { "◐ agent", "RigDashAge" } }
 
 -- Groups link to common ones by default, so any colorscheme can restyle them.
--- The colors follow lazygit: purple-gray borders, teal for the active panel
--- and ages.
 local function set_highlights()
   local function fg(group) return vim.api.nvim_get_hl(0, { name = group, link = false }).fg end
   vim.api.nvim_set_hl(0, "RigDashActive", { fg = fg("Special"), bold = true, default = true })
@@ -71,6 +81,7 @@ local function set_highlights()
   for _, name in ipairs({ "RigDashBorder", "RigDashDim", "RigDashLabel" }) do
     vim.api.nvim_set_hl(0, name, { fg = fg("Comment"), default = true })
   end
+  vim.api.nvim_set_hl(0, "RigDashNext", { fg = fg("DiagnosticWarn"), bold = true, default = true })
   for name, link in pairs({
     RigDashAge = "Special",
     RigDashBusy = "DiagnosticInfo",
@@ -78,19 +89,33 @@ local function set_highlights()
     RigDashHeading = "Title",
     RigDashOk = "DiagnosticOk",
     RigDashBad = "DiagnosticError",
+    RigDashYou = "DiagnosticWarn",
     RigDashNumber = "Identifier",
     RigDashChanged = "Changed",
+    RigDashSel = "CursorLine",
   }) do
     vim.api.nvim_set_hl(0, name, { link = link, default = true })
   end
 end
 
-local sections = {
-  { current = true, title = "This worktree" },
-  { turn = "you", title = "Your turn" },
-  { turn = "agent", title = "Agents working" },
-  { title = "Nothing to do" },
-}
+-- Lines given as strings or lists of { text, highlight group } chunks become
+-- plain text plus highlights as { row, start col, end col, group }.
+local function flatten(given)
+  local lines, marks = {}, {}
+  for i, line in ipairs(given) do
+    if type(line) == "string" then
+      lines[i] = line
+    else
+      local text = ""
+      for _, chunk in ipairs(line) do
+        if chunk[2] and chunk[1] ~= "" then table.insert(marks, { i - 1, #text, #text + #chunk[1], chunk[2] }) end
+        text = text .. chunk[1]
+      end
+      lines[i] = text
+    end
+  end
+  return lines, marks
+end
 
 -- Most recently active first. Items without a time go last, by name.
 local function newest(a, b)
@@ -99,140 +124,153 @@ local function newest(a, b)
   return a.name < b.name
 end
 
--- The inbox: one panel per section. Returns per section its title, lines,
--- highlights as { row, start col, end col, group }, and item ids in row order,
--- plus the section and row of each item.
-local function inbox(items, inner_w)
-  -- Row: age(3) " " name, padded to the section's longest, then the PR title.
-  -- The reason stays out, since the section already says whose turn it is.
-  local out, pos = {}, {}
-  for s, sec in ipairs(sections) do
-    local list = vim.tbl_filter(function(item)
-      if sec.current or item.current then return sec.current == item.current end
-      local turn = (item.turn == "you" or item.turn == "agent") and item.turn or nil
-      return turn == sec.turn
-    end, items)
-    table.sort(list, newest)
-    local namew = 0
-    for _, item in ipairs(list) do
-      namew = math.max(namew, width(item.name))
-    end
-    local lines, marks, ids = {}, {}, {}
-    for i, item in ipairs(list) do
-      local a, a_hl = age(item)
-      local head = pad(a, 3) .. " "
-      local room = inner_w - width(head)
-      local name = item.name
-      if width(name) > room then name = vim.trim(fit(name, room)) end
-      local detail = item.busy or item.title or ""
-      local rest = room - math.min(namew, room) - 2
-      detail = rest > 3 and detail ~= "" and vim.trim(fit(detail, rest)) or ""
-      local line = head .. name
-      if detail ~= "" then line = pad(line, width(head) + namew) .. "  " .. detail end
-      table.insert(lines, line)
-      local row = i - 1
-      table.insert(marks, { row, 0, #a, a_hl })
-      table.insert(marks, { row, #head, #head + #name, name_hl(item) })
-      if detail ~= "" then table.insert(marks, { row, #line - #detail, #line, item.busy and "RigDashBusy" or "RigDashDim" }) end
-      table.insert(ids, item.id)
-      pos[item.id] = { section = s, row = i }
-    end
-    out[s] = { title = ("[%d]─%s"):format(s, sec.title), lines = lines, marks = marks, ids = ids }
-  end
-  return out, { sections = vim.tbl_map(function(sec) return sec.ids end, out), pos = pos }
+local turn_order = { you = 1, agent = 2 }
+
+-- Your turn first, then the agents', then the rest, each newest first.
+local function by_turn(a, b)
+  local x, y = turn_order[a.turn] or 3, turn_order[b.turn] or 3
+  if x ~= y then return x < y end
+  return newest(a, b)
 end
 
--- The sidebar's inner width that fits every row without cutting.
-local function inbox_width(items)
-  local w = 0
+-- The words of what an item waits on and its key, as chunks fit to `w`.
+local function next_chunks(item, w)
+  if item.busy then return { { fit(item.busy, w), "RigDashBusy" } } end
+  local n = item.next or {}
+  local text = n.text or item.reason or ""
+  local key = item.turn == "you" and n.key and " [" .. n.key .. "]" or ""
+  local hl = item.turn == "you" and "RigDashYou" or item.turn == "agent" and "RigDashAge" or "RigDashDim"
+  if width(key) >= w then key = "" end
+  return { { fit(text, w - width(key)), hl }, { key, "RigDashDim" } }
+end
+
+-- What the selected row adds below itself: why it waits on you, what the
+-- agent is on, and which steps cover an older commit.
+local function explain(item)
+  local out = {}
+  local n = item.next or {}
+  if n.why then table.insert(out, { n.why, "Normal" }) end
+  local old, running = {}, {}
+  for _, s in ipairs(item.steps or {}) do
+    if s.state == "old" then table.insert(old, s.name .. (s.failed and " (failed)" or "")) end
+    if s.state == "agent" then table.insert(running, s.name .. (s.note and s.note ~= "" and ": " .. s.note or "")) end
+  end
+  if #running > 0 then table.insert(out, { "◐ " .. table.concat(running, ", "), "RigDashAge" }) end
+  if #old > 0 then
+    table.insert(out, { "○ " .. table.concat(old, ", ") .. (#old == 1 and " covers" or " cover") .. " an older commit", "RigDashDim" })
+  end
+  return out
+end
+
+-- The board: a section per group, a row per item. Returns its lines as
+-- chunks, the row of each item, the item ids in row order, and the rows the
+-- selection covers.
+local function matrix(items, groups, sel, W)
+  local by, last = {}, groups[#groups].id
+  for _, g in ipairs(groups) do
+    by[g.id] = {}
+  end
   for _, item in ipairs(items) do
-    w = math.max(w, width(item.name) + width(item.busy or item.title or "") + 10)
-  end
-  return w
-end
-
--- The board returns its lines, highlights, and where each item is:
--- pos[id] = { line, col }, plus the ids per column.
-local function board(items, columns, sel, win_width)
-  local colw = math.max(math.floor((win_width - 1) / #columns), 18)
-  local cardw = colw - 2
-  local inner = cardw - 4
-  local grid = {}
-  for c, column in ipairs(columns) do
-    local list = vim.tbl_filter(function(item) return item.column == column.id end, items)
-    table.sort(list, function(a, b)
-      if (a.turn == "you") ~= (b.turn == "you") then return a.turn == "you" end
-      return a.name < b.name
-    end)
-    grid[c] = list
+    table.insert(by[by[item.group] and item.group or last], item)
   end
 
-  local header = " "
-  for c, column in ipairs(columns) do
-    header = header .. fit(("%s (%d)"):format(column.title, #grid[c]), cardw) .. "  "
+  local namew, nextw, stepw, widths = 0, 8, 0, {}
+  for _, item in ipairs(items) do
+    namew = math.max(namew, width(item.name))
+    local n = item.next or {}
+    nextw = math.max(nextw, width(n.text or item.reason or "") + (n.key and item.turn == "you" and width(n.key) + 3 or 0))
   end
-  local lines, marks, pos = { header, "" }, { { 0, 0, #header, "Title" } }, {}
-  local rows = 0
-  for _, list in ipairs(grid) do
-    rows = math.max(rows, #list)
+  for _, g in ipairs(groups) do
+    local list, w = {}, 0
+    for _, s in ipairs(g.steps or {}) do
+      local cell = math.max(width(s) + 2, 4)
+      table.insert(list, cell)
+      w = w + cell
+    end
+    widths[g.id] = list
+    stepw = math.max(stepw, w)
   end
-  for r = 1, rows do
-    local parts = { " ", " ", " ", " " }
-    for c = 1, #columns do
-      local item = grid[c][r]
-      for k = 1, 4 do
-        local start, row = #parts[k], #lines + k - 1
-        if not item then
-          parts[k] = parts[k] .. string.rep(" ", colw)
-        else
-          local border = item.id == sel and "RigDashActive" or "RigDashBorder"
-          local text
-          if k == 1 or k == 4 then
-            text = (k == 1 and "╭" or "╰") .. string.rep("─", cardw - 2) .. (k == 1 and "╮" or "╯")
-            table.insert(marks, { row, start, start + #text, border })
-          else
-            -- The age leads the name line, as in the inbox.
-            local a, a_hl = age(item)
-            local lead = a ~= "" and a .. " " or ""
-            local body = k == 2 and lead .. item.name or item.busy or item.reason or ""
-            text = "│ " .. fit(body, inner) .. " │"
-            local left = start + #"│ "
-            local right = start + #text - #" │"
-            table.insert(marks, { row, start, start + #"│", border })
-            table.insert(marks, { row, start + #text - #"│", start + #text, border })
-            if k == 2 then
-              if a ~= "" then table.insert(marks, { row, left, left + #a, a_hl }) end
-              table.insert(marks, { row, left + #lead, right, name_hl(item) })
-            else
-              table.insert(marks, { row, left, right, item.busy and "RigDashBusy" or "RigDashDim" })
-            end
-            if k == 2 then pos[item.id] = { row + 1, start } end
+  namew, nextw = math.min(namew, 30), math.min(nextw, 34)
+  local lead = 2 + 8 + 1
+  local titlew = W - (lead + namew + 2 + 2 + stepw + 2 + nextw + 1 + 4)
+  if titlew < 12 then titlew = 0 end
+
+  local lines, pos, order, selrows = {}, {}, {}, nil
+  for _, g in ipairs(groups) do
+    local list = by[g.id]
+    if #list > 0 then
+      if #lines > 0 then table.insert(lines, "") end
+      local head = { { "  " }, { pad(g.title, 9 + namew + 2 + (titlew > 0 and titlew + 2 or 0)), "RigDashHeading" } }
+      for i, s in ipairs(g.steps or {}) do
+        local cell = widths[g.id][i]
+        local off = math.floor((cell - width(s)) / 2)
+        table.insert(head, { string.rep(" ", off) .. pad(s, cell - off), "RigDashLabel" })
+      end
+      table.insert(lines, head)
+      table.sort(list, by_turn)
+      for _, item in ipairs(list) do
+        local t = turns[item.turn] or { "", "RigDashDim" }
+        local row = {
+          { item.current and "▸ " or "  ", "RigDashActive" },
+          { pad(t[1], 8), t[2] },
+          { " " },
+          { fit(item.name, namew), "RigDashName" },
+          { "  " },
+        }
+        if titlew > 0 then
+          table.insert(row, { fit(item.title or "", titlew), "RigDashDim" })
+          table.insert(row, { "  " })
+        end
+        local used = 0
+        for i, s in ipairs(item.steps or {}) do
+          local cell = widths[g.id][i] or 4
+          local gl = M.glyphs[s.state] or M.glyphs.todo
+          local off = math.floor((cell - 1) / 2)
+          table.insert(row, { string.rep(" ", off) })
+          table.insert(row, { gl[1], gl[2] })
+          table.insert(row, { string.rep(" ", cell - off - 1) })
+          used = used + cell
+        end
+        table.insert(row, { string.rep(" ", stepw - used) .. "  " })
+        vim.list_extend(row, next_chunks(item, nextw))
+        local a, a_hl = age(item)
+        table.insert(row, { " " .. string.rep(" ", math.max(4 - width(a), 0)) })
+        table.insert(row, { a, a_hl })
+        table.insert(lines, row)
+        pos[item.id] = #lines
+        table.insert(order, item.id)
+        if item.id == sel then
+          local first = #lines
+          for _, e in ipairs(explain(item)) do
+            local room = W - lead - 2
+            table.insert(lines, { { string.rep(" ", lead) }, { "│ ", "RigDashBorder" }, { vim.trim(fit(e[1], room)), e[2] } })
           end
-          parts[k] = parts[k] .. text .. "  "
+          selrows = { first, #lines }
         end
       end
     end
-    vim.list_extend(lines, parts)
   end
-  local ids = vim.tbl_map(function(list) return vim.tbl_map(function(item) return item.id end, list) end, grid)
-  return lines, marks, { grid = ids, pos = pos }
+  return lines, pos, order, selrows
 end
 
 -- Opens the dashboard in its own tab. opts:
---   columns  the board's columns, a list of { id, title }
+--   groups   the board's sections, a list of { id, title, steps }, where steps
+--            names each step column. Items whose group isn't listed go in the
+--            last one
 --   items    function(dash) returning the items, each with
 --              id, name     unique id and the name shown
+--              group        the id of its section
 --              turn         "you" when it waits on you, "agent" when an agent
 --                           is on it, nil when neither
 --              reason       a few words on where it is ("plan ready")
---              title        the PR's title, shown beside the name in the inbox
+--              steps        list of { name, state }, one per step column, with
+--                           state one of the keys of M.glyphs
+--              next         { text, key, why }: what waits on you, the key that
+--                           does it, and a sentence on why
+--              title        the PR's title, shown beside the name
 --              since        when it got there, in seconds since the epoch
---              column       the id of its board column
---              agent        "working", "waiting", or "idle"
---              running      whether its session is up
---              current      whether it is the worktree you are in, which the
---                           inbox lists first on its own and both views select
---                           when they open
+--              current      whether it is the worktree you are in, which is
+--                           marked and selected when the dashboard opens
 --            dash.refresh() redraws, for data that arrives later
 --   details  function(item, done) that calls done(lines) with the text of the
 --            Details panel, as many times as it has more to show. A line is
@@ -241,14 +279,12 @@ end
 --            can be nil and dash has refresh(), close(), and busy(id, label),
 --            which shows a spinner and `label` on item `id` (or only in the
 --            title when id is nil) until the function it returns is called
---   view     "inbox" (default) or "board"
 --   interval ms between refreshes (default 3000)
 function M.open(opts)
   local api = vim.api
   local interval = opts.interval or 3000
   local keys = opts.keys or {}
-  local columns = opts.columns or { { id = nil, title = "All" } }
-  local view = opts.view or "inbox"
+  local groups = opts.groups or { { id = "all", title = "All" } }
 
   set_highlights()
 
@@ -272,16 +308,24 @@ function M.open(opts)
     wo.winbar, wo.statusline = "", " "
   end
 
-  local function show(p, lines, marks)
+  -- Shows lines (strings or chunks) in panel `p`, with `rows` (first, last)
+  -- highlighted as the selection.
+  local function show(p, given, rows)
+    local lines, marks = flatten(given)
     set_lines(p.buf, lines)
     api.nvim_buf_clear_namespace(p.buf, ns, 0, -1)
-    for _, m in ipairs(marks or {}) do
+    for _, m in ipairs(marks) do
       pcall(api.nvim_buf_set_extmark, p.buf, ns, m[1], m[2], { end_col = m[3], hl_group = m[4] })
+    end
+    if rows then
+      for r = rows[1], rows[2] do
+        pcall(api.nvim_buf_set_extmark, p.buf, ns, r - 1, 0, { line_hl_group = "RigDashSel", priority = 10 })
+      end
     end
   end
 
-  -- Panels are bordered floats: one per inbox section, the board, and details.
-  -- Those the view doesn't use stay hidden.
+  -- Panels are bordered floats: the board and details. Those the view
+  -- doesn't use stay hidden.
   local panels = {}
   local function panel(name)
     local buf = scratch()
@@ -293,46 +337,41 @@ function M.open(opts)
     -- Keeps the details text off the border.
     if name == "details" then vim.wo[win].statuscolumn = " " end
     vim.wo[win].winhighlight = "NormalFloat:Normal"
-    panels[name] = { buf = buf, win = win }
+    panels[name] = { buf = buf, win = win, name = name }
     return panels[name]
   end
-  for s = 1, #sections do
-    panel(s)
-  end
-  panel("board")
+  panel("list")
   panel("details")
-  local section_wins = {}
-  for s = 1, #sections do
-    section_wins[s] = panels[s].win
-  end
+  local list_panels = { panels.list }
 
   -- The full key list is too long for a status line, so it waits behind ?.
   -- They get their own row, since 'laststatus' may hide every status line.
   local first = keys[1] and (keys[1][1]:gsub("<CR>", "⏎")) .. " " .. keys[1].desc .. "  " or ""
-  local hints = " " .. first .. "1-" .. #sections .. " jump  ⇥ inbox/board  ? keys  q quit"
   local hint_bar = panel("hints")
   api.nvim_win_set_config(hint_bar.win, { border = "none", focusable = false })
 
+  local glyph_help = "  " .. table.concat(vim.tbl_map(function(s)
+    return M.glyphs[s[1]][1] .. " " .. s[2]
+  end, { { "done", "done" }, { "agent", "agent" }, { "you", "you" }, { "fail", "failed" }, { "old", "older commit" }, { "todo", "not yet" } }), "  ")
   local help = {}
   for _, k in ipairs(keys) do
     table.insert(help, "  " .. pad((k[1]:gsub("<CR>", "⏎")), 6) .. " " .. k.desc)
   end
   vim.list_extend(help, {
-    "  j k    move within the section (inbox), column (board)",
-    "  h l    previous or next section (inbox), column (board)",
-    "  1-" .. #sections .. "    jump to a section",
+    "  j k    move",
     "  ^d ^u  scroll the details",
-    "  ⇥      switch between inbox and board",
     "  q      quit",
+    "",
+    glyph_help,
   })
 
   local items, sel, shown, closed = {}, nil, nil, false
-  -- The row each section had selected last, for jumping back to it.
-  local last = {}
   -- Running actions, label by key, with the item they are for.
   local jobs, job_count = {}, 0
   local spin = assert(vim.uv.new_timer())
-  local layout = { pos = {}, sections = {}, grid = {} }
+  -- Where each item is: pos[id] = { panel, row }, ids in move order, and each
+  -- panel's item per row.
+  local layout = { pos = {}, order = {}, rows = {} }
   local timer = assert(vim.uv.new_timer())
   local dash
 
@@ -343,37 +382,45 @@ function M.open(opts)
   end
 
   -- Places a panel at an outer size that includes its border.
-  local function put(p, row, col, w, h, title, active, footer)
+  local function put(p, row, col, w, h, title, active)
     api.nvim_win_set_config(p.win, {
       relative = "editor", row = row, col = col,
       width = math.max(w - 2, 1), height = math.max(h - 2, 1),
       title = title, title_pos = "left", hide = false,
-      footer = footer or "", footer_pos = "right",
     })
     local border = active and "RigDashActive" or "RigDashBorder"
-    vim.wo[p.win].winhighlight = ("NormalFloat:Normal,FloatBorder:%s,FloatTitle:%s,FloatFooter:%s"):format(border, border, border)
-    vim.wo[p.win].cursorline = active and p ~= panels.details and p ~= panels.board
+    vim.wo[p.win].winhighlight = ("NormalFloat:Normal,FloatBorder:%s,FloatTitle:%s"):format(border, border)
   end
 
   local function hide(p) api.nvim_win_set_config(p.win, { hide = true }) end
 
   -- The window keys and the cursor live in.
-  local function focus_win()
-    if view == "board" then return panels.board.win end
-    local at = layout.pos[sel]
-    return panels[at and at.section or 2].win
+  local function focus_win() return panels.list.win end
+
+  -- The board's title: how many items wait on you, on an agent, or on nobody.
+  local function summary()
+    local n = { you = 0, agent = 0, none = 0 }
+    for _, item in ipairs(items) do
+      n[item.turn or "none"] = (n[item.turn or "none"] or 0) + 1
+    end
+    return {
+      { "─rig  ", "RigDashActive" },
+      { M.glyphs.you[1] .. " " .. n.you .. " your turn", "RigDashYou" },
+      { "  " .. M.glyphs.agent[1] .. " " .. n.agent .. " agent", "RigDashAge" },
+      { "  " .. M.glyphs.todo[1] .. " " .. n.none .. " waiting ", "RigDashDim" },
+    }
   end
 
-  -- The first section holds only the worktree you are in, so it keeps one row,
-  -- like lazygit's Status panel. The rest split what is left evenly, with the
-  -- odd rows going to the first ones.
-  local function heights(n, total)
-    local h = { 3 }
-    local rest, m = total - 3, n - 1
-    for s = 2, n do
-      h[s] = math.floor(rest / m) + (s - 1 <= rest % m and 1 or 0)
+  -- A selection that went away moves to the worktree you are in, else the
+  -- first item.
+  local function keep_selection()
+    if layout.pos[sel] then return false end
+    sel = nil
+    for _, item in ipairs(items) do
+      if item.current and layout.pos[item.id] then sel = item.id end
     end
-    return h
+    sel = sel or layout.order[1]
+    return true
   end
 
   local function draw()
@@ -393,77 +440,39 @@ function M.open(opts)
       relative = "editor", row = top + H, col = left, width = W, height = 1, hide = false,
     })
 
-    if view == "inbox" then
-      local side = math.min(math.max(inbox_width(items) + 2, 40), math.floor(W * 0.55))
-      local out
-      out, layout = inbox(items, side - 2)
-      -- A selection that went away moves to the worktree you are in, else the
-      -- first item.
-      if not layout.pos[sel] then
-        sel = nil
-        for _, item in ipairs(items) do
-          if item.current and layout.pos[item.id] then sel = item.id end
-        end
-        for _, ids in ipairs(layout.sections) do
-          sel = sel or ids[1]
-        end
+    local function lay(rows)
+      local pos, rowmap = {}, {}
+      for id, r in pairs(rows) do
+        pos[id] = { panel = "list", row = r }
+        rowmap[r] = id
       end
-      local at = layout.pos[sel]
-      local focus = at and at.section or 2
-      if at then last[focus] = sel end
-      local h = heights(#out, H)
-      local row = top
-      for s, sec in ipairs(out) do
-        local p = panels[s]
-        show(p, sec.lines, sec.marks)
-        -- Each section says where its selection is, as lazygit does: the
-        -- row it had last, else the first.
-        local idx = 0
-        if at and s == focus then
-          idx = at.row
-        elseif #sec.ids > 0 then
-          idx = math.max(vim.fn.index(sec.ids, last[s]) + 1, 1)
-        end
-        local footer = ("%d of %d"):format(idx, #sec.ids)
-        put(p, row, left, side, h[s], sec.title, s == focus, footer)
-        row = row + h[s]
-        if at and s == focus then pcall(api.nvim_win_set_cursor, p.win, { at.row, 1 }) end
-      end
-      hide(panels.board)
-      put(panels.details, top, left + side, W - side, H, "Details", false)
-    else
-      local details_h = math.min(12, math.floor(H / 2))
-      local lines, marks
-      lines, marks, layout = board(items, columns, sel, W - 2)
-      if not layout.pos[sel] then
-        sel = nil
-        for _, item in ipairs(items) do
-          if item.current and layout.pos[item.id] then sel = item.id end
-        end
-        for _, ids in ipairs(layout.grid) do
-          sel = sel or ids[1]
-        end
-        if sel then lines, marks, layout = board(items, columns, sel, W - 2) end
-      end
-      if #lines == 0 then lines = { "", "  Nothing here yet." } end
-      for s = 1, #sections do
-        hide(panels[s])
-      end
-      show(panels.board, lines, marks)
-      put(panels.board, top, left, W, H - details_h, "Board", true)
-      if layout.pos[sel] then pcall(api.nvim_win_set_cursor, panels.board.win, layout.pos[sel]) end
-      put(panels.details, top + H - details_h, left, W, details_h, "Details", false)
+      return pos, { list = rowmap }
     end
+    local lines, rows, order, selrows = matrix(items, groups, sel, W - 2)
+    layout.pos, layout.rows = lay(rows)
+    layout.order = order
+    if keep_selection() then
+      lines, rows, order, selrows = matrix(items, groups, sel, W - 2)
+      layout.pos, layout.rows = lay(rows)
+      layout.order = order
+    end
+    if #lines == 0 then lines = { "", "  Nothing here yet." } end
+    show(panels.list, lines, selrows)
+    -- The board takes the rows it needs and the details the rest, keeping
+    -- at least 10 rows for the details.
+    local list_h = math.max(math.min(#lines + 2, H - 10), math.min(6, H))
+    put(panels.list, top, left, W, list_h, summary(), true)
+    if rows[sel] then pcall(api.nvim_win_set_cursor, panels.list.win, { rows[sel], 0 }) end
+    put(panels.details, top + list_h, left, W, H - list_h, "Details", false)
 
     -- Follow the selection to its panel, but leave other windows, like an
     -- input prompt or the details, alone.
     local cur = api.nvim_get_current_win()
     local want = focus_win()
-    if cur ~= want and (cur == base or cur == panels.board.win or vim.tbl_contains(section_wins, cur)) then
-      api.nvim_set_current_win(want)
-    end
+    if cur ~= want and (cur == base or cur == panels.list.win) then api.nvim_set_current_win(want) end
 
     -- Key hints on the left, running actions on the right.
+    local hints = " " .. first .. "? keys  q quit"
     local running = ""
     if job_count > 0 then
       local labels = {}
@@ -474,26 +483,7 @@ function M.open(opts)
       running = spinner() .. " " .. table.concat(labels, " · ") .. " "
     end
     local gap = math.max(W - width(hints) - width(running), 1)
-    local bar = hints .. string.rep(" ", gap) .. running
-    show(hint_bar, { bar }, { { 0, 0, #hints, "Comment" }, { 0, #hints + gap, #bar, "DiagnosticInfo" } })
-  end
-
-  -- Lines given as chunks become plain text plus highlights.
-  local function show_chunks(p, given)
-    local lines, marks = {}, {}
-    for i, line in ipairs(given) do
-      if type(line) == "string" then
-        lines[i] = line
-      else
-        local text = ""
-        for _, chunk in ipairs(line) do
-          if chunk[2] then table.insert(marks, { i - 1, #text, #text + #chunk[1], chunk[2] }) end
-          text = text .. chunk[1]
-        end
-        lines[i] = text
-      end
-    end
-    show(p, lines, marks)
+    show(hint_bar, { { { hints, "Comment" }, { string.rep(" ", gap) }, { running, "DiagnosticInfo" } } })
   end
 
   local function show_details()
@@ -503,7 +493,7 @@ function M.open(opts)
     local id = item.id
     local ok, err = pcall(opts.details, item, function(lines)
       vim.schedule(function()
-        if sel == id then show_chunks(panels.details, lines) end
+        if sel == id then show(panels.details, lines) end
       end)
     end)
     if not ok then show(panels.details, vim.split(tostring(err), "\n")) end
@@ -519,6 +509,7 @@ function M.open(opts)
   end
 
   local function select(id)
+    if not id then return end
     sel = id
     draw()
     if sel ~= shown then
@@ -527,52 +518,14 @@ function M.open(opts)
     end
   end
 
-  -- The section `s` lands on: the row it had last, else its first.
-  local function jump(s)
-    local ids = layout.sections[s] or {}
-    if #ids == 0 then return end
-    select(vim.tbl_contains(ids, last[s]) and last[s] or ids[1])
+  local function move(dr)
+    local order = layout.order
+    if #order == 0 then return end
+    local i = vim.fn.index(order, sel) + 1
+    select(order[math.min(math.max(i + dr, 1), #order)])
   end
 
-  -- dr moves within the list or column, dc between sections or board columns.
-  local function move(dc, dr)
-    if view == "inbox" then
-      if dc ~= 0 then
-        local at = layout.pos[sel]
-        local s = (at and at.section or 1) + dc
-        while sections[s] do
-          local before = sel
-          jump(s)
-          if sel ~= before or (layout.pos[sel] and layout.pos[sel].section == s) then return end
-          s = s + dc
-        end
-        return
-      end
-      local at = layout.pos[sel]
-      if not at then return end
-      local ids = layout.sections[at.section]
-      select(ids[math.min(math.max(at.row + dr, 1), #ids)])
-      return
-    end
-    local grid, c, r = layout.grid, 1, 1
-    for ci, ids in ipairs(grid) do
-      for ri, id in ipairs(ids) do
-        if id == sel then c, r = ci, ri end
-      end
-    end
-    if dc ~= 0 then
-      local nc = c + dc
-      while grid[nc] and #grid[nc] == 0 do
-        nc = nc + dc
-      end
-      if not grid[nc] then return end
-      c, r = nc, math.min(r, #grid[nc])
-    elseif grid[c] then
-      r = math.min(math.max(r + dr, 1), #grid[c])
-    end
-    if grid[c] and grid[c][r] then select(grid[c][r]) end
-  end
-
+  local saved_cursor
   local function close()
     if closed then return end
     closed = true
@@ -614,33 +567,19 @@ function M.open(opts)
     api.nvim_win_call(panels.details.win, function() vim.cmd("normal! " .. api.nvim_replace_termcodes(cmd, true, false, true)) end)
   end
 
-  local list_bufs = { panels.board.buf }
-  for s = 1, #sections do
-    table.insert(list_bufs, panels[s].buf)
-  end
   local function map(buf, lhs, fn) vim.keymap.set("n", lhs, fn, { buffer = buf, nowait = true }) end
-  for _, buf in ipairs(list_bufs) do
+  for _, p in ipairs(list_panels) do
+    local buf = p.buf
     for _, k in ipairs(keys) do
       map(buf, k[1], function() k[2](selected(), dash) end)
     end
     for lhs, d in pairs({
-      j = { 0, 1 }, k = { 0, -1 }, h = { -1, 0 }, l = { 1, 0 },
-      ["<Down>"] = { 0, 1 }, ["<Up>"] = { 0, -1 }, ["<Left>"] = { -1, 0 }, ["<Right>"] = { 1, 0 },
-      gg = { 0, -math.huge }, G = { 0, math.huge },
+      j = 1, k = -1, ["<Down>"] = 1, ["<Up>"] = -1, gg = -math.huge, G = math.huge,
     }) do
-      map(buf, lhs, function() move(d[1], d[2]) end)
-    end
-    for s = 1, #sections do
-      map(buf, tostring(s), function()
-        if view == "inbox" then jump(s) end
-      end)
+      map(buf, lhs, function() move(d) end)
     end
     map(buf, "<C-d>", function() scroll("<C-d>") end)
     map(buf, "<C-u>", function() scroll("<C-u>") end)
-    map(buf, "<Tab>", function()
-      view = view == "inbox" and "board" or "inbox"
-      draw()
-    end)
     map(buf, "q", close)
     map(buf, "?", function()
       local hbuf = scratch()
@@ -669,37 +608,34 @@ function M.open(opts)
 
   local group = api.nvim_create_augroup("dash_" .. base_buf, { clear = true })
   api.nvim_create_autocmd("VimResized", { group = group, callback = draw })
-  -- A mouse click on a row selects it.
-  for s = 1, #sections do
+  -- A mouse click on a row selects its item.
+  for _, p in ipairs(list_panels) do
     api.nvim_create_autocmd("CursorMoved", {
       group = group,
-      buffer = panels[s].buf,
+      buffer = p.buf,
       callback = function()
-        if view ~= "inbox" or api.nvim_get_current_win() ~= panels[s].win then return end
-        local row = api.nvim_win_get_cursor(panels[s].win)[1]
-        for id, at in pairs(layout.pos) do
-          if at.section == s and at.row == row and id ~= sel then return select(id) end
-        end
+        if api.nvim_get_current_win() ~= p.win then return end
+        local id = (layout.rows[p.name] or {})[api.nvim_win_get_cursor(p.win)[1]]
+        if id and id ~= sel then select(id) end
       end,
     })
   end
   -- The lists show the selection as a highlighted line, so the cursor hides
   -- while you are in one. A cursor group with full blend makes nvim hide it.
   api.nvim_set_hl(0, "RigDashHiddenCursor", { blend = 100, nocombine = true })
-  local saved_cursor
   local function show_cursor()
     if saved_cursor then vim.o.guicursor, saved_cursor = saved_cursor, nil end
   end
-  for _, buf in ipairs(list_bufs) do
+  for _, p in ipairs(list_panels) do
     api.nvim_create_autocmd({ "BufEnter", "WinEnter" }, {
       group = group,
-      buffer = buf,
+      buffer = p.buf,
       callback = function()
         saved_cursor = saved_cursor or vim.o.guicursor
         vim.o.guicursor = "a:RigDashHiddenCursor"
       end,
     })
-    api.nvim_create_autocmd({ "BufLeave", "WinLeave" }, { group = group, buffer = buf, callback = show_cursor })
+    api.nvim_create_autocmd({ "BufLeave", "WinLeave" }, { group = group, buffer = p.buf, callback = show_cursor })
   end
   api.nvim_create_autocmd("TabLeave", { group = group, callback = show_cursor })
 

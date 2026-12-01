@@ -9,22 +9,12 @@ local actions = require("rig.actions")
 local ago = require("rig.dash").ago
 local M = {}
 
-local columns = {
-  { id = "none", title = "No plan" },
-  { id = "plan", title = "Plan" },
-  { id = "build", title = "Building" },
-  { id = "check", title = "Self-review" },
-  { id = "pr", title = "PR open" },
-  { id = "reviewing", title = "Reviewing" },
+-- The board's sections, each with its step columns, in pipeline order.
+local groups = {
+  { id = "ticket", title = "TICKETS", steps = { "plan", "build", "self", "push", "you", "tests", "verify", "ready" } },
+  { id = "review", title = "REVIEWS", steps = { "plan", "walk", "tests", "verify", "you" } },
+  { id = "other", title = "OTHER" },
 }
-
-local function column(status)
-  if status == "planning" or status == "revise" then return "plan" end
-  if status == "approved" or (status or ""):match("^building") then return "build" end
-  if status == "review" then return "check" end
-  if status == "pr-open" then return "pr" end
-  return "none"
-end
 
 local function ticket_file(dir, name) return files.path(dir, name) end
 
@@ -519,7 +509,6 @@ local function items(dash)
         turn = whose,
         reason = reason,
         since = since,
-        column = rv and "reviewing" or column(plan.status),
         signature = sig,
         parked = parked,
         current = vim.fs.normalize(here) == vim.fs.normalize(cli.sock(name))
@@ -902,7 +891,7 @@ function M.open(opts)
   -- would only show the dashboard's buffer.
   if vim.g.rig_dash == 1 then vim.o.showtabline = 0 end
   local all = vim.list_extend(vim.list_extend({}, keys), skill_keys())
-  require("rig.dash").open({ columns = columns, items = items, details = details, keys = all })
+  require("rig.dash").open({ groups = groups, items = items, details = details, keys = all })
 end
 
 return M
