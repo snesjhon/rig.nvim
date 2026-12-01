@@ -226,8 +226,7 @@ end
 
 -- A bordered float over the dashboard, centered and sized to `given` (lines as
 -- in flatten). `keys` maps lhs to a function; esc and q close it. opts.footer
--- is dim text on the bottom border, opts.band the rows (1-based) drawn as a
--- shaded box. Returns a function that closes it.
+-- is dim text on the bottom border. Returns a function that closes it.
 local function popup(title, given, keys, opts)
   opts = opts or {}
   local api = vim.api
@@ -236,9 +235,6 @@ local function popup(title, given, keys, opts)
   set_lines(buf, lines)
   for _, m in ipairs(marks) do
     pcall(api.nvim_buf_set_extmark, buf, ns, m[1], m[2], { end_col = m[3], hl_group = m[4] })
-  end
-  for _, r in ipairs(opts.band or {}) do
-    pcall(api.nvim_buf_set_extmark, buf, ns, r - 1, 0, { line_hl_group = "RigDashSel", priority = 10 })
   end
   local w = 0
   for _, line in ipairs(lines) do
@@ -1063,25 +1059,10 @@ function M.open(opts)
     { "pr", "The PR" }, { "tidy", "Tidy up" }, { "move", "Get around" },
   }
 
-  -- The key list: what the selected worktree waits on now, in a shaded box,
-  -- then every key by what it's for, two sections to a row, then the glyphs.
+  -- The key list: every key by what it's for, two sections to a row, then the glyphs.
   -- Movement keys (j k, 1-9, ^d ^u) are left out.
   local function help_lines()
-    local lines, band = { "" }, {}
-    local item = selected()
-    local now = now_keys(item)
-    if #now > 0 then
-      local reason = item.reason and item.reason ~= "" and " (" .. item.reason .. ")" or ""
-      local row = { { "  " } }
-      for _, k in ipairs(now) do
-        vim.list_extend(row, hint(k))
-        table.insert(row, { "    " })
-      end
-      vim.list_extend(row, hint({ "<Space>", "details" }))
-      vim.list_extend(lines, { "", { { "  Now, for " .. item.name .. reason, "RigDashYouBold" } }, "", row, "" })
-      band = { 2, 3, 4, 5, 6 }
-      table.insert(lines, "")
-    end
+    local lines = { "" }
 
     local by = {}
     for _, k in ipairs(keys) do
@@ -1121,7 +1102,7 @@ function M.open(opts)
     end
     table.insert(lines, { { "  " .. string.rep("─", math.max(w, chunks_width(legend)) - 2), "RigDashBorder" } })
     table.insert(lines, legend)
-    return lines, band
+    return lines
   end
 
   local buf = panels.body.buf
@@ -1152,8 +1133,7 @@ function M.open(opts)
     close()
   end)
   map("?", function()
-    local lines, band = help_lines()
-    popup("Keys", lines, { ["?"] = function() end }, { band = band, footer = "esc closes" })
+    popup("Keys", help_lines(), { ["?"] = function() end }, { footer = "esc closes" })
   end)
 
   local group = api.nvim_create_augroup("dash_" .. base_buf, { clear = true })
