@@ -3,7 +3,7 @@
 Run several coding tasks side by side from Neovim: one git worktree, terminal session, and agent per task, and a board that shows whose turn each one is.
 
 - **Worktrees.** `rig ticket ABC-123` makes a worktree and session for the ticket and starts your agent skill in it. `rig review <PR URL>` does the same for a teammate's PR, without an agent.
-- **Board.** `rig dash` lists every worktree with its steps (plan, build, self-review, push, your review, tests, verify, ready), what waits on you and the key that does it. Space opens the selected one's page: its commits, each step pinned to the commit it covers so work done on an older commit stands out, the steps as they stand at HEAD, and recent activity. Tab shows Next up. Keys open the plan, open a code review, run your skills, park, or remove.
+- **Board.** `rig dash` lists every worktree with its steps (plan, build, self-review, push, your review, tests, verify, ready), what waits on you and the key that does it. Space opens the selected one's page: its commits, each step pinned to the commit it covers so work done on an older commit stands out, the steps as they stand at HEAD, and recent activity. Tab shows Next up. The key bar shows only the keys for the selected worktree's next step, n starts a new ticket, review, adopted PR or plain worktree, and ? lists every key by what it's for.
 
 Sessions come from [mux](https://github.com/snesjhon/mux.nvim), which rig builds on: each worktree gets its own mux session through rig's session source.
 
@@ -79,15 +79,17 @@ Point mux's float at the board, and its float key shows or hides it over the cur
 float = { "rig", "dash", "--float" },
 ```
 
-Next up (Tab) shows what waits on you, ranked by who it unblocks (an idle agent first, then teammates). The selected one gets a card with its reason and the key that does it. The keys work the same on every page: ⏎ jumps to the session, the item's key does its action, Space opens its page, Esc goes back, and Tab switches between the board and Next up.
+Next up (Tab) shows what waits on you, ranked by who it unblocks (an idle agent first, then teammates). The selected one gets a card with its reason and the key that does it. The keys work the same on every page: ⏎ jumps to the session, the item's key does its action, Space opens its page, Esc goes back, Tab switches between the board and Next up, n starts something new, and ? lists every key.
 
 ## Commands
 
 ```
-rig new <branch> [base]           worktree and session, no agent
+New worktrees. On the board, n opens a menu of these: t ticket, r review, a adopt, w new.
 rig ticket <id|URL> [-n name | -b branch] [--on <PR URL>] [notes...]
-rig adopt <PR URL> [-n name] [notes...]
 rig review <PR URL> [-n name]     open the code review of a teammate's PR, making its worktree first
+rig adopt <PR URL> [-n name] [notes...]
+rig new <branch> [base]           worktree and session, no agent
+
 rig dash                          the board
 
 On a worktree, by default the one this shell is in. Each is also a board key:
