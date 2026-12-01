@@ -319,27 +319,27 @@ local function review_steps(item)
 end
 
 -- What each reason in turn() and review_turn() asks of you: the key that does
--- it, the step it belongs to, why it waits on you, and who waits on it. A key
--- of "⏎" means jumping into the session.
+-- it and its label in the key bar, the step it belongs to, why it waits on
+-- you, and who waits on it. A key of "⏎" means jumping into the session.
 local ticket_next = {
-  ["plan ready"] = { key = "p", step = "plan", why = "The agent wrote a plan and waits for you to approve it.", unblocks = "the agent" },
-  ["review code"] = { key = "r", step = "you", why = "The branch has commits you haven't reviewed. r opens the review, m marks it done." },
-  test = { key = "⏎", step = "you", why = "The test kit covers HEAD. Work through test.md, then m marks the code reviewed." },
-  ["push the merge"] = { key = "git push", step = "push",
+  ["plan ready"] = { key = "p", label = "approve the plan", step = "plan", why = "The agent wrote a plan and waits for you to approve it.", unblocks = "the agent" },
+  ["review code"] = { key = "r", label = "review the code", step = "you", why = "The branch has commits you haven't reviewed. r opens the review, m marks it done." },
+  test = { key = "⏎", label = "work through the tests", step = "you", why = "The test kit covers HEAD. Work through test.md, then m marks the code reviewed." },
+  ["push the merge"] = { key = "git push", label = "in the session", step = "push",
     why = "rig merged the base into this ready PR and left it for you to push, since reviewers may be reading its commits.", unblocks = "reviewers" },
-  ["new comments"] = { key = "u", why = "Teammates commented since the agent last read the PR. u has the agent respond.", unblocks = "teammates" },
-  ["build tests"] = { key = "t", step = "tests", why = "You reviewed the code. The test kit comes next." },
-  ["mark ready"] = { key = "y", step = "ready", why = "Reviewed and tested. y takes the PR out of draft.", unblocks = "reviewers" },
-  ["tests stopped"] = { key = "⏎", step = "tests", why = "The agent stopped before the test kit was ready.", unblocks = "the agent" },
-  ["verify stopped"] = { key = "⏎", step = "verify", why = "The agent stopped before verify finished.", unblocks = "the agent" },
+  ["new comments"] = { key = "u", label = "answer the comments", why = "Teammates commented since the agent last read the PR. u has the agent respond.", unblocks = "teammates" },
+  ["build tests"] = { key = "t", label = "build the tests", step = "tests", why = "You reviewed the code. The test kit comes next." },
+  ["mark ready"] = { key = "y", label = "mark ready", step = "ready", why = "Reviewed and tested. y takes the PR out of draft.", unblocks = "reviewers" },
+  ["tests stopped"] = { key = "⏎", label = "see why tests stopped", step = "tests", why = "The agent stopped before the test kit was ready.", unblocks = "the agent" },
+  ["verify stopped"] = { key = "⏎", label = "see why verify stopped", step = "verify", why = "The agent stopped before verify finished.", unblocks = "the agent" },
 }
 
 local review_next = {
-  ["to review"] = { key = "p", step = "plan", why = "No review plan yet. p has the agent write one." },
-  ["read plan"] = { key = "p", step = "you", why = "The review plan covers the PR's newest commit. p opens it, r walks the code." },
-  test = { key = "⏎", step = "you", why = "The test kit covers the PR's newest commit. Work through test.md." },
-  ["new commits"] = { key = "u", why = "The author pushed since your last review. u starts the next round.", unblocks = "the author" },
-  ["new replies"] = { key = "u", why = "The author replied since the plan's last round. u starts the next round.", unblocks = "the author" },
+  ["to review"] = { key = "p", label = "write the review plan", step = "plan", why = "No review plan yet. p has the agent write one." },
+  ["read plan"] = { key = "p", label = "read the plan", step = "you", why = "The review plan covers the PR's newest commit. p opens it, r walks the code." },
+  test = { key = "⏎", label = "work through the tests", step = "you", why = "The test kit covers the PR's newest commit. Work through test.md." },
+  ["new commits"] = { key = "u", label = "start the next round", why = "The author pushed since your last review. u starts the next round.", unblocks = "the author" },
+  ["new replies"] = { key = "u", label = "start the next round", why = "The author replied since the plan's last round. u starts the next round.", unblocks = "the author" },
   ["tests stopped"] = ticket_next["tests stopped"],
   ["verify stopped"] = ticket_next["verify stopped"],
 }
@@ -352,19 +352,19 @@ local function rank(unblocks)
   return 3
 end
 
--- item.next: { text, key, why, unblocks }, and the matching step marked as yours.
+-- item.next: { text, key, label, why, unblocks }, and the matching step marked as yours.
 local function next_action(item)
   local reason = item.reason or ""
   if item.turn ~= "you" then return { text = reason } end
   local bare = reason:gsub(", verif.*$", "")
   local n = (item.review and review_next or ticket_next)[bare]
   if not n and item.agent == "waiting" then
-    n = { key = "⏎", why = "Claude is waiting on you" .. (item.agent_info and item.agent_info.message and ": " .. item.agent_info.message or "."), unblocks = "the agent" }
+    n = { key = "⏎", label = "answer Claude", why = "Claude is waiting on you" .. (item.agent_info and item.agent_info.message and ": " .. item.agent_info.message or "."), unblocks = "the agent" }
   elseif not n and (bare:match("^stopped: ") or bare:match("^session down: ")) then
     local s = item.stage or ""
-    n = { key = "⏎", step = s == "review" and "self" or "build", why = "The agent stopped partway through. Jump in to see why.", unblocks = "the agent" }
+    n = { key = "⏎", label = "see why it stopped", step = s == "review" and "self" or "build", why = "The agent stopped partway through. Jump in to see why.", unblocks = "the agent" }
   elseif not n and bare:match("^plan stopped") then
-    n = { key = "p", step = "plan", why = "The review plan stopped partway. p restarts it.", unblocks = "the agent" }
+    n = { key = "p", label = "restart the review plan", step = "plan", why = "The review plan stopped partway. p restarts it.", unblocks = "the agent" }
   end
   n = n or { key = "⏎" }
   local key = n.key
@@ -372,7 +372,7 @@ local function next_action(item)
   for _, step in ipairs(item.steps or {}) do
     if step.name == n.step then step.state = "you" end
   end
-  return { text = reason, key = key, why = n.why, unblocks = n.unblocks }
+  return { text = reason, key = key, label = n.label, why = n.why, unblocks = n.unblocks }
 end
 
 local signature = actions.signature

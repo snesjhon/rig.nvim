@@ -773,14 +773,17 @@ function M.open(opts)
     end
   end
 
-  -- The key bar: hints from `list`, as { lhs, label }, for keys that exist
+  local function key_name(lhs)
+    return (lhs:gsub("<CR>", "⏎"):gsub("<Tab>", "⇥"):gsub("<S%-Tab>", "⇧⇥"):gsub("<Esc>", "esc"):gsub("<Space>", "␣"))
+  end
+
+  -- The key bar: hints from `list`, as { lhs, label, hl }, for keys that exist
   -- (or are the page's own, with `own`), and `right` flush right.
   local function key_bar(list, right, W)
     local left = { { " " } }
     for _, k in ipairs(list) do
       if k.own or key_of(k[1]) then
-        table.insert(left, { (k[1]:gsub("<CR>", "⏎"):gsub("<Tab>", "⇥"):gsub("<S%-Tab>", "⇧⇥"):gsub("<Esc>", "esc"):gsub("<Space>", "␣"))
-          .. " " .. k[2] .. "   ", "RigDashDim" })
+        vim.list_extend(left, { { key_name(k[1]) .. " " .. k[2], k.hl or "RigDashDim" }, { "   " } })
       end
     end
     if job_count > 0 then
@@ -795,24 +798,39 @@ function M.open(opts)
     return { { { string.rep("─", W), "RigDashBorder" } }, spread(left, right or {}, W) }
   end
 
-  local board_keys = {
-    { "<CR>", "session" }, { "p", "plan" }, { "r", "review" }, { "u", "update" }, { "t", "test" }, { "y", "ready" },
-    { "b", "rebase" }, { "x", "park" }, { "<Space>", "details", own = true }, { "<Tab>", "next up", own = true },
-    { "?", "keys", own = true },
-  }
-  local next_keys = {
-    { "<CR>", "session" }, { "j/k", "move", own = true }, { "1-9", "jump", own = true },
-    { "<Space>", "details", own = true }, { "<Tab>", "board", own = true }, { "?", "keys", own = true },
-    { "q", "quit", own = true },
-  }
+  -- The keys for what `item` waits on now: its next step's key first, then
+  -- jumping into its session. Navigation keys stay out; ? lists them.
+  local function now_keys(item)
+    local list = {}
+    local n = item and item.turn == "you" and item.next or {}
+    if n.key and n.label then
+      table.insert(list, { n.key == "⏎" and "<CR>" or n.key, n.label, hl = "RigDashYouBold", own = true })
+    end
+    if item and n.key ~= "⏎" then table.insert(list, { "<CR>", "open session" }) end
+    return list
+  end
+
+  -- What the bar shows on each page: the selected item's keys, then the page's
+  -- way out, then starting something and the full list.
+  local function page_keys(item, extra)
+    local list = now_keys(item)
+    vim.list_extend(list, extra)
+    vim.list_extend(list, { { "n", "start new" }, { "?", "all keys", own = true } })
+    return list
+  end
+
+  local function board_keys(item)
+    return page_keys(item, { { "<Space>", "details", own = true }, { "<Tab>", "next up", own = true } })
+  end
+
+  local function next_keys(item)
+    return page_keys(item, { { "<Space>", "details", own = true }, { "<Tab>", "board", own = true } })
+  end
 
   local function detail_keys(item)
-    local review = item and item.group == "review"
-    return {
-      { "<CR>", "session" }, { "p", "plan" }, { "r", review and "walk the code" or "review" }, { "t", "tests" },
-      { "c", "verify" }, { "o", "open PR" }, { "j/k", "next worktree", own = true },
-      { "<Esc>", back == "next" and "next up" or "board", own = true },
-    }
+    local list = now_keys(item)
+    vim.list_extend(list, { { "<Esc>", back == "next" and "next up" or "board", own = true }, { "?", "all keys", own = true } })
+    return list
   end
 
   local function hide(p) api.nvim_win_set_config(p.win, { hide = true }) end
@@ -871,7 +889,7 @@ function M.open(opts)
       end
       head = board_top(items, W)
       body = #lines > 1 and lines or { "", "  Nothing here yet." }
-      foot = key_bar(board_keys, M.legend, W)
+      foot = key_bar(board_keys(selected()), nil, W)
       cursor = pos[sel]
     elseif view == "next" then
       local bh = H - 2 - 2
@@ -885,7 +903,7 @@ function M.open(opts)
       layout.order, layout.rows = order, rows
       head = next_top(items, W)
       body = lines
-      foot = key_bar(next_keys, nil, W)
+      foot = key_bar(next_keys(selected()), nil, W)
       cursor = 1
     else
       local item = selected()
