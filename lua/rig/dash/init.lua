@@ -663,6 +663,18 @@ function M.open(opts)
     })
   end
 
+  -- Opened from nvim's command line (rig dash), startup moves to another
+  -- window once the command has run, so focus comes back once it is done.
+  if vim.v.vim_did_enter == 0 then
+    api.nvim_create_autocmd("VimEnter", {
+      group = group,
+      once = true,
+      callback = function()
+        if not closed then pcall(api.nvim_set_current_win, focus_win()) end
+      end,
+    })
+  end
+
   draw()
   timer:start(0, interval, vim.schedule_wrap(function()
     -- A background tab isn't seen, so it waits until you come back.
