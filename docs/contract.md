@@ -94,10 +94,12 @@ rig checks out the commit to review before starting the skill: the PR's newest p
 The checks to run by hand, kept apart from the plan so each file has one writer. rig reads only this line:
 
 ```
-Tests: <building | ready (at <commit>)>
+Tests: <building | baseline (at <commit>) | ready (at <commit>)>
 ```
 
-The test skill writes `Tests: building` when it starts and `Tests: ready (at <commit>)` once the checks cover that commit. The board reads it in ticket and review worktrees. In a `rig review` worktree, rig falls back to a `Tests` line in `review.md` when there is no `test.md`.
+The test skill writes `Tests: building` when it starts and `Tests: ready (at <commit>)` once the checks cover that commit.
+
+A baseline skill (optional, usually `needs = "planning"`) builds a kit of today's behavior before the plan is approved, so you can see the problem and answer the plan's decisions. It writes `Tests: baseline (at <base commit>)`. The board offers its key next to approving the plan, and shows the tests step as not done, since a baseline covers the base and not the change. The test skill later adds the change's checks to the same `test.md` and keeps the baseline's. The board reads it in ticket and review worktrees. In a `rig review` worktree, rig falls back to a `Tests` line in `review.md` when there is no `test.md`.
 
 ### verify.md (verify skill, optional)
 

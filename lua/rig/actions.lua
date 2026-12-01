@@ -33,8 +33,9 @@ end
 -- Whether commit `sha` is the one a short or full `at` names.
 function M.same_commit(sha, at) return sha and at and sha:sub(1, #at) == at end
 
--- The Tests line the test skill writes in test.md: "building", or "ready" with
--- the commit the kit covers, and when the file last changed. `fallback` is
+-- The Tests line the test skill writes in test.md: "building", "baseline" with
+-- the base commit the kit shows today's behavior at, or "ready" with the
+-- commit the kit covers, and when the file last changed. `fallback` is
 -- text to read the line from when there is no test.md (review.md, in review
 -- worktrees from before test.md), with `fallback_time` its time. Nil when
 -- neither has the line.
@@ -47,6 +48,7 @@ function M.tests(dir, fallback, fallback_time)
   return {
     state = state,
     at = text:match("\nTests: ready %(at (%x+)%)"),
+    baseline = text:match("\nTests: baseline %(at (%x+)%)"),
     time = stat and stat.mtime.sec or fallback_time,
   }
 end

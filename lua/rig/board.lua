@@ -283,6 +283,9 @@ local function ticket_steps(item)
   local tests = item.tests or {}
   if tests.state == "building" then
     add({ name = "tests", state = "agent", note = "building" })
+  elseif tests.state == "baseline" then
+    -- A baseline shows the base, not the change, so it never counts as done.
+    add({ name = "tests", state = "todo", at = tests.baseline, note = "today's behavior only; t adds the change's checks" })
   else
     add(piece("tests", head, tests.at, "t builds them"))
   end
@@ -374,6 +377,11 @@ local function next_action(item)
   end
   -- A failed verify doesn't hold up the next step, but a can accept it.
   local also = reason:match(", verify failed$") and { key = "a", label = "accept the failed verify" } or nil
+  -- Before approving, the baseline skill can show today's behavior to decide with.
+  local baseline = item.skills and item.skills.baseline
+  if bare == "plan ready" and baseline and baseline.key and (item.tests or {}).state ~= "baseline" then
+    also = { key = baseline.key, label = "see today's behavior" }
+  end
   return { text = reason, key = key, label = n.label, why = n.why, unblocks = n.unblocks, also = also }
 end
 
