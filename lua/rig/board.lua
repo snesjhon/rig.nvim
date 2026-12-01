@@ -403,6 +403,32 @@ local function mtime(file)
   return stat and stat.mtime.sec
 end
 
+-- How many commits `at` is behind `head` on the branch's own line (a merge
+-- of the base counts once) in worktree `dir`, or nil when git
+-- can't say (such as a commit it doesn't have). Kept, since neither commit changes.
+local distances = {}
+local function behind(dir, at, head)
+  if not (at and head) then return nil end
+  local key = dir .. " " .. at .. " " .. head
+  if distances[key] == nil then
+    local r = vim.system({ "git", "-C", dir, "rev-list", "--first-parent", "--count", at .. ".." .. head }, { text = true }):wait()
+    distances[key] = r.code == 0 and tonumber(vim.trim(r.stdout)) or false
+  end
+  return distances[key] or nil
+end
+
+-- What Next up's card lists under the reason: unpushed commits and the PR's state.
+local function facts(item)
+  local out, info = {}, item.pr_info or {}
+  if (item.unpushed or 0) > 0 then table.insert(out, ("branch ↑%d unpushed"):format(item.unpushed)) end
+  if info.number then
+    table.insert(out, "PR #" .. info.number .. (info.draft and " draft" or " ready for review"))
+  end
+  local d = ({ APPROVED = "approved", CHANGES_REQUESTED = "changes requested" })[info.decision or ""]
+  if d then table.insert(out, d) end
+  return out
+end
+
 local function items(dash)
   local list = {}
   -- Every worktree's git runs at once, so a refresh waits for the slowest
@@ -523,6 +549,14 @@ local function items(dash)
       end
       item.next = next_action(item)
       item.rank = rank(item.next.unblocks)
+      item.repo, item.fetched, item.reviewed_time = def.parent, t.pr and t.pr.at, t.reviewed_time
+      if item.group == "other" then
+        item.next.text = "plain worktree, " .. (running and "no plan or PR" or "session stopped")
+      end
+      for _, s in ipairs(item.steps or {}) do
+        if s.at and (s.state == "old" or s.state == "you") then s.behind = behind(dir, s.at, rv and t.pr and t.pr.head or head) end
+      end
+      item.facts = facts(item)
       table.insert(list, item)
     end
   end
@@ -530,31 +564,22 @@ local function items(dash)
 end
 
 -- Branch, distance from the default branch, changes, and the newest commits
--- (each line "L", sha, parents, subject, tab-separated), from one shell so it
--- stays a single async job.
+-- on the branch's own line, so a merged base shows as one merge commit (each
+-- line "L", sha, parents, commit time, author, subject, tab-separated), from
+-- one shell so it stays a single async job.
 local git_script = [[
 git status --porcelain=v2 --branch -uno
 base=$(git rev-parse -q --abbrev-ref upstream/HEAD 2>/dev/null || git rev-parse -q --abbrev-ref origin/HEAD 2>/dev/null)
 [ -n "$base" ] && echo "# base $base $(git rev-list --left-right --count "$base...HEAD")"
-git log -n 40 --format='L%x09%H%x09%P%x09%s'
+git log --first-parent -n 60 --format='L%x09%H%x09%P%x09%ct%x09%an%x09%s'
 ]]
 
 -- The last git state per worktree, shown while git runs again, so a refresh
 -- doesn't blank it.
 local branches = {}
 
-local glyphs = require("rig.dash").glyphs
-
--- A Details line: a dim label column, then the value chunks. Empty chunks drop out.
-local function row(label, ...)
-  local line = { { ("  %-12s"):format(label), "RigDashLabel" } }
-  for _, chunk in ipairs({ ... }) do
-    if chunk and chunk[1] ~= "" then table.insert(line, chunk) end
-  end
-  return line
-end
-
-local function heading(text) return { { text, "RigDashHeading" } } end
+local dash_ui = require("rig.dash")
+local glyphs = dash_ui.glyphs
 
 local decisions = {
   APPROVED = { "approved", "RigDashOk" },
@@ -562,23 +587,29 @@ local decisions = {
   REVIEW_REQUIRED = { "needs review", "RigDashDim" },
 }
 
-local agent_hl = { working = "RigDashAge", waiting = "RigDashHeading", idle = "RigDashDim" }
+local function short(sha) return sha and sha:sub(1, 7) or "" end
 
--- How a step shows as a pin on the commit it covers. A step at an older
--- commit shows what it was there: failed, or done.
-local function pin(step)
+local function plural(n, word) return ("%d %s%s"):format(n, word, n == 1 and "" or "s") end
+
+-- A step as a pin on the commit it covers. One at an older commit shows what
+-- it was there: failed, or done.
+local function pin(step, review)
+  local name = step.name == "you" and "your review" or step.name
   if step.state == "old" then
-    return step.failed and { "✕", "RigDashBad" } or { "○", "RigDashDim" }
+    if step.failed then return { "✕ " .. name .. " failed", "RigDashBad" } end
+    return { "○ " .. name, "RigDashDim" }
   end
-  return glyphs[step.state] or glyphs.todo
+  local g = glyphs[step.state] or glyphs.todo
+  local note = step.state == "agent" and step.note and step.note ~= "" and " " .. step.note or ""
+  if step.state == "fail" then note = " failed" end
+  return { g[1] .. " " .. name .. note, g[2] }
 end
 
--- The commits since the oldest one a step covers, newest first, each with
--- the steps that cover it. Commits without steps collapse to a count past the
--- first five. `log` is the parsed git log, `head` the commit the steps are
--- measured against (the PR's newest push in a review).
-local function rail(item, log, head)
-  local out = {}
+-- The commit rail: the commits from the oldest one a step covers up to HEAD,
+-- oldest on the left, each with its steps pinned above it. Runs of commits
+-- without steps fold into one column past what fits. Returns its lines and
+-- where each step landed (its index in `log`, 1 being HEAD).
+local function rail(item, log, head, W, context)
   local steps = item.steps or {}
   local pins, placed = {}, {}
   for i, c in ipairs(log) do
@@ -590,176 +621,299 @@ local function rail(item, log, head)
       end
     end
   end
-  -- Steps the agent is on have no commit yet, so they sit at HEAD.
+  -- Steps the agent is on have no commit yet, so they sit at the newest one.
   local top = {}
   for _, s in ipairs(steps) do
-    if s.state == "agent" or (s.state == "you" and not s.at) then table.insert(top, s) end
+    if (s.state == "agent" or s.state == "you") and not placed[s] then table.insert(top, s) end
   end
-  local deepest = 1
+  local deepest = 0
   for i in pairs(pins) do
     deepest = math.max(deepest, i)
   end
-  local function pin_chunks(line, list)
-    for _, s in ipairs(list) do
-      local g = pin(s)
-      table.insert(line, { "  " .. g[1] .. " ", g[2] })
-      table.insert(line, { s.name, s.state == "old" and "RigDashDim" or "Normal" })
+  -- Without a review to measure from, a few commits give HEAD some context.
+  if deepest == 0 or context then deepest = math.max(deepest, math.min(#log, 4)) end
+
+  -- The PR's newest push, when this worktree doesn't have it yet.
+  local unfetched = head and log[1] and not same_commit(log[1].sha, head) and not same_commit(head, log[1].sha)
+  local maxcols = math.max(math.floor(W / 20), 2) - (unfetched and 1 or 0)
+  local function columns(recent)
+    local cols, run = {}, 0
+    for i = deepest, 1, -1 do
+      if i == 1 or i == deepest or pins[i] or i <= recent then
+        if run > 0 then table.insert(cols, { more = run }) end
+        run = 0
+        table.insert(cols, { i = i })
+      else
+        run = run + 1
+      end
     end
+    return cols
   end
-  if head and log[1] and not same_commit(log[1].sha, head) and not same_commit(head, log[1].sha) then
-    local line = { { "  ◌ ", "RigDashChanged" }, { head:sub(1, 7), "RigDashNumber" }, { "  the PR's newest push, not here yet; u brings it in", "RigDashDim" } }
-    pin_chunks(line, top)
+  local recent = deepest
+  local cols = columns(recent)
+  while #cols > maxcols and recent > 1 do
+    recent = recent - 1
+    cols = columns(recent)
+  end
+  if unfetched then table.insert(cols, { new = head }) end
+
+  local cw = math.floor(W / #cols)
+  local P = #top
+  for _, c in ipairs(cols) do
+    local list = c.i and vim.deepcopy(pins[c.i] or {}) or {}
+    if (c.new or (c.i == 1 and not unfetched)) then vim.list_extend(list, top) end
+    c.pins = list
+    P = math.max(P, #list)
+  end
+
+  local out = {}
+  for r = 1, P do
+    local line = {}
+    for _, c in ipairs(cols) do
+      local list = c.pins
+      local k = r - (P - #list)
+      local bw = 0
+      for _, s in ipairs(list) do
+        bw = math.max(bw, dash_ui.width(pin(s)[1]))
+      end
+      bw = math.min(bw, cw - 1)
+      local off = math.max(math.floor((cw - bw) / 2), 0)
+      if k >= 1 then
+        local p = pin(list[k])
+        table.insert(line, { string.rep(" ", off) .. dash_ui.pad(vim.trim(dash_ui.fit(p[1], bw)), cw - off), p[2] })
+      else
+        table.insert(line, { string.rep(" ", cw) })
+      end
+    end
     table.insert(out, line)
-    top = {}
   end
-  local hidden = 0
-  for i = 1, math.max(deepest, math.min(#log, 3)) do
-    local c = log[i]
-    if i <= 5 or pins[i] or i == deepest then
-      if hidden > 0 then
-        table.insert(out, { { ("  ┆ %d more"):format(hidden), "RigDashDim" } })
-        hidden = 0
-      end
-      local mark = i == 1 and "@" or c.merge and "◇" or "│"
-      local line = {
-        { "  " .. mark .. " ", i == 1 and "RigDashActive" or "RigDashBorder" },
-        { c.sha:sub(1, 7), i == 1 and "RigDashNumber" or "RigDashDim" },
-        { "  " .. vim.fn.strcharpart(c.subject, 0, 50), i == 1 and "Normal" or "RigDashDim" },
-      }
-      if i == 1 then
-        table.insert(line, { "  HEAD", "RigDashActive" })
-        pin_chunks(line, top)
-      end
-      pin_chunks(line, pins[i] or {})
-      table.insert(out, line)
+  table.insert(out, "")
+
+  -- The line through the commits, a dot on each.
+  local dots, shas, msg1, msg2 = {}, {}, {}, {}
+  for n, c in ipairs(cols) do
+    local half = math.floor((cw - 1) / 2)
+    local dot, hl
+    if c.new then
+      dot, hl = "◌", "RigDashChanged"
+    elseif c.more then
+      dot, hl = "┄", "RigDashBorder"
+    elseif c.i == 1 then
+      dot, hl = "●", unfetched and "RigDashDim" or "RigDashAge"
+    elseif pins[c.i] then
+      dot, hl = "○", "RigDashDim"
     else
-      hidden = hidden + 1
+      dot, hl = "•", "RigDashBorder"
     end
-  end
-  -- Steps at commits past the log's reach still say where they are.
-  for _, s in ipairs(steps) do
-    if s.at and not placed[s] then
-      local line = { { "  ┆ ", "RigDashBorder" }, { s.at:sub(1, 7), "RigDashDim" }, { "  older than the last " .. #log .. " commits", "RigDashDim" } }
-      pin_chunks(line, { s })
-      table.insert(out, line)
+    table.insert(dots, { n == 1 and string.rep(" ", half) or string.rep("─", half), "RigDashBorder" })
+    table.insert(dots, { dot, hl })
+    table.insert(dots, { n == #cols and string.rep(" ", cw - half - 1) or string.rep("─", cw - half - 1), "RigDashBorder" })
+    local sha, text
+    if c.new then
+      sha, text = short(c.new), "the PR's newest push, not here yet; u brings it in"
+    elseif c.more then
+      sha, text = "", plural(c.more, "more commit")
+    else
+      local commit = log[c.i]
+      sha, text = short(commit.sha), (c.i == 1 and "HEAD · " or "") .. commit.subject
     end
+    local current = c.new or (c.i == 1 and not unfetched)
+    table.insert(shas, { dash_ui.center(sha, cw), current and "RigDashBold" or "RigDashDim" })
+    local lines = dash_ui.wrap(text, cw - 2)
+    table.insert(msg1, { dash_ui.center(lines[1] or "", cw), "RigDashDim" })
+    local second = lines[2] or ""
+    if lines[3] then second = vim.trim(dash_ui.fit(second .. " " .. lines[3], cw - 2)) end
+    table.insert(msg2, { dash_ui.center(second, cw), "RigDashDim" })
   end
-  return out, placed
+  vim.list_extend(out, { dots, "", shas, msg1, msg2 })
+  return out, placed, cols
 end
 
--- Each step as it stands at HEAD, with how far behind an older one is.
-local function coverage(item, placed)
+-- Each step as it stands at the commit the steps are measured against.
+local function coverage(item)
   local out = {}
   for _, s in ipairs(item.steps or {}) do
     local g = glyphs[s.state] or glyphs.todo
-    local note = s.note or ""
-    if s.state == "done" and s.at then note = "at " .. s.at:sub(1, 7) .. (s.note and s.note ~= "passed" and "; " .. s.note or "") end
-    if s.state == "old" then
-      local behind = placed[s] and placed[s] - 1
-      note = ("at %s%s%s"):format(s.at:sub(1, 7), behind and (", %d commit%s behind"):format(behind, behind == 1 and "" or "s") or "",
-        s.note and "; " .. s.note or "")
+    local text
+    if s.state == "done" then
+      text = s.at and "at " .. short(s.at) .. (s.note and s.note ~= "passed" and ", " .. s.note or "") or (s.note or "done")
+    elseif s.state == "old" or (s.state == "you" and s.at) then
+      text = (s.failed and "failed at " or "covers ") .. short(s.at)
+        .. (s.behind and ", " .. plural(s.behind, "commit") .. " behind" or ", an older commit")
+        .. (s.note and s.note ~= "" and ". " .. s.note:gsub("^%l", string.upper) or "")
+    elseif s.state == "fail" then
+      text = "failed at " .. short(s.at)
+    else
+      text = s.note or "not yet"
     end
-    table.insert(out, { { "  " .. g[1] .. " ", g[2] }, { ("%-8s"):format(s.name), "Normal" }, { "  " .. note, s.state == "fail" and "RigDashBad" or "RigDashDim" } })
+    table.insert(out, {
+      { g[1] .. "  ", g[2] }, { dash_ui.pad(s.name == "you" and "your review" or s.name, 14), "RigDashBold" },
+      { text, s.state == "fail" and "RigDashBad" or "Normal" },
+    })
+  end
+  local info = item.pr_info
+  local seen = from_iso(item.review and (item.review_plan or {}).comments or (item.plan or {}).comments) or item.commit_time or 0
+  if info and info.teammate and info.teammate > seen then
+    table.insert(out, { { glyphs.you[1] .. "  ", "RigDashYou" }, { dash_ui.pad("comments", 14), "RigDashBold" }, { "new; u brings them in", "Normal" } })
   end
   return out
 end
 
-local function details(item, done)
-  local function lines(git)
-    local info = item.pr_info
-    local out = {
-      { { item.name, "RigDashHeading" }, { "  " .. item.parent, "RigDashDim" }, { "  " .. vim.fn.fnamemodify(item.dir, ":~"), "RigDashDim" } },
-    }
-    local pr_line = {}
-    if info and info.number then
-      table.insert(pr_line, { "#" .. info.number, "RigDashNumber" })
-      if info.author and item.review then table.insert(pr_line, { " by " .. info.author, "RigDashDim" }) end
-      if info.draft then table.insert(pr_line, { " draft", "RigDashDim" }) end
-      if info.decision and info.decision ~= "" then
-        local d = decisions[info.decision] or { info.decision:lower():gsub("_", " "), "Normal" }
-        table.insert(pr_line, { "  " .. d[1], d[2] })
+-- What happened on the worktree, newest first: Claude's state, commits, the
+-- skills' files, your mark, and teammates' comments.
+local function activity(item, log, upto)
+  local ev = {}
+  local function add(time, g, hl, text)
+    if time then table.insert(ev, { time = time, g = g, hl = hl, text = text }) end
+  end
+  local a = item.agent_info
+  if a and item.running then
+    if a.state == "working" then add(a.time, "◐", "RigDashAge", "agent started: " .. (item.reason or "working"))
+    elseif a.state == "waiting" then add(a.time, "◆", "RigDashYou", "Claude asked: " .. (a.message or "waiting on you"))
+    else add(a.time, "·", "RigDashDim", "Claude stopped") end
+  end
+  -- Commits in a row by one author read as one push.
+  local i = 1
+  while i <= math.min(upto, #log) do
+    local c = log[i]
+    if c.merge then
+      add(c.time, "↻", "Normal", c.author .. ": " .. c.subject)
+      i = i + 1
+    else
+      local j = i
+      while log[j + 1] and j + 1 <= upto and not log[j + 1].merge and log[j + 1].author == c.author do
+        j = j + 1
       end
-      table.insert(pr_line, { "  " })
+      add(c.time, "↑", "Normal", j > i and ("%s added %d commits"):format(c.author, j - i + 1) or c.author .. ": " .. c.subject)
+      i = j + 1
     end
-    if item.title then table.insert(pr_line, { item.title, "Normal" }) end
-    if #pr_line > 0 then table.insert(out, pr_line) end
+  end
+  local info = item.pr_info
+  if info and info.teammate then add(info.teammate, "✎", "Normal", "a teammate commented on the PR") end
+  if item.reviewed ~= "" then add(item.reviewed_time, "◆", "RigDashYou", "you marked the code reviewed at " .. short(item.reviewed)) end
+  local v = item.verify
+  if v and v.time then
+    if v.state == "running" then add(v.time, "◐", "RigDashAge", "verify started")
+    else add(v.time, v.state == "passed" and "●" or "✕", v.state == "passed" and "RigDashOk" or "RigDashBad",
+      "verify " .. (v.state or "?") .. (v.at and " at " .. short(v.at) or "")) end
+  end
+  local rp = item.review_plan
+  local tests = rp and { state = rp.tests, at = rp.tests_at, time = rp.tests_time } or item.tests
+  if tests and tests.time then
+    add(tests.time, tests.state == "building" and "◐" or "●", tests.state == "building" and "RigDashAge" or "RigDashOk",
+      tests.state == "building" and "test kit building" or "test kit ready" .. (tests.at and " at " .. short(tests.at) or ""))
+  end
+  if rp and rp.time then add(rp.time, "✎", "Normal", "review plan " .. (rp.status or "") .. (rp.at and " at " .. short(rp.at) or ""))
+  elseif item.plan and item.plan.time then add(item.plan.time, "✎", "Normal", "plan " .. (item.plan.status or "written")) end
+  table.sort(ev, function(x, y) return x.time > y.time end)
+  local out = {}
+  for _, e in ipairs({ unpack(ev, 1, 12) }) do
+    table.insert(out, { { dash_ui.pad("", 4 - dash_ui.width(ago(e.time))) .. ago(e.time) .. "  ", "RigDashDim" }, { e.g .. "  ", e.hl }, { e.text, "Normal" } })
+  end
+  return out
+end
+
+-- The detail page: who and where, a rail of the commits with each step pinned
+-- to the one it covers, then the steps as they stand and what happened.
+local function details(item, done, W)
+  local function page(git)
+    local info = item.pr_info or {}
+    local head = item.review and info.head or item.head
+    -- Top: the worktree, its PR and branch on the left, whose turn on the right.
+    local id_line = { { " " .. item.name, "RigDashBrand" } }
+    if info.number then
+      table.insert(id_line, { "  #" .. info.number .. (item.review and info.author and " by " .. info.author or "")
+        .. (info.draft and " draft" or ""), "RigDashDim" })
+      local d = decisions[info.decision or ""]
+      if d then table.insert(id_line, { "  " .. d[1], d[2] }) end
+    end
+    local branch_line
     if git then
-      local g = { { git.head, "RigDashOk" } }
+      branch_line = { { " " .. git.head, "RigDashDim" } }
       if git.base then
-        vim.list_extend(g, {
+        vim.list_extend(branch_line, {
           { "  ↑" .. git.ahead, git.ahead == "0" and "RigDashDim" or "RigDashOk" },
           { " ↓" .. git.behind, git.behind == "0" and "RigDashDim" or "RigDashBad" },
           { " " .. git.base, "RigDashDim" },
         })
       end
-      table.insert(g, { "  " .. (git.changed == 0 and "clean" or git.changed .. " files changed"), git.changed == 0 and "RigDashDim" or "RigDashChanged" })
-      table.insert(out, g)
+      table.insert(branch_line, { "  " .. (git.changed == 0 and "clean" or git.changed .. " files changed"), git.changed == 0 and "RigDashDim" or "RigDashChanged" })
     else
-      table.insert(out, { { item.branch ~= "" and item.branch or "…", "RigDashOk" } })
+      branch_line = { { " " .. (item.branch ~= "" and item.branch or "…"), "RigDashDim" } }
     end
-
-    local whose = ({ you = { "◆ your turn", "RigDashYou" }, agent = { "◐ agent's turn", "RigDashAge" } })[item.turn]
+    local whose = ({ you = { "◆ your turn", "RigDashYouBold" }, agent = { "◐ agent's turn", "RigDashAgeBold" } })[item.turn]
       or { "nobody's turn", "RigDashDim" }
-    local status = { whose, { "  " .. (item.reason or ""), "Normal" } }
-    if item.since then table.insert(status, { "  " .. ago(item.since), "RigDashAge" }) end
-    local a = item.agent_info
-    if not item.running then
-      table.insert(status, { "   Claude: session not running", "RigDashDim" })
-    elseif a then
-      table.insert(status, { "   Claude: ", "RigDashDim" })
-      table.insert(status, { a.state, agent_hl[a.state] or "Normal" })
-      table.insert(status, { " " .. ago(a.time), "RigDashDim" })
+    local n = item.next or {}
+    local now = (item.busy or item.reason or "") .. (item.since and " · " .. ago(item.since) or "")
+    local then_line
+    if item.turn == "you" and n.key then
+      then_line = { "press " .. n.key .. (n.key == "git push" and "" or ": " .. (n.text or "")) .. " ", "RigDashDim" }
+    elseif item.agent_info and item.running then
+      then_line = { "Claude " .. item.agent_info.state .. " · " .. ago(item.agent_info.time) .. " ", "RigDashDim" }
+    else
+      then_line = { item.running and "" or "session not running ", "RigDashDim" }
     end
-    table.insert(out, "")
-    table.insert(out, status)
-    if a and a.message and item.running then table.insert(out, row("says", { a.message, "Normal" })) end
-    local why = item.next and item.next.why
-    if why then table.insert(out, { { "  " .. why, "RigDashDim" } }) end
+    local top = {
+      dash_ui.spread(id_line, { { whose[1] .. " ", whose[2] } }, W),
+      dash_ui.spread({ { " " .. (item.title or ""), "Normal" } }, { { now .. " ", "RigDashDim" } }, W),
+      dash_ui.spread(branch_line, { then_line }, W),
+    }
 
-    if item.steps then
-      local head = item.review and info and info.head or item.head
-      table.insert(out, "")
-      table.insert(out, heading("Commits"))
-      local placed = {}
-      if git and git.log and #git.log > 0 then
-        local r
-        r, placed = rail(item, git.log, head)
-        vim.list_extend(out, r)
-      else
-        table.insert(out, { { "  …", "RigDashDim" } })
-      end
-      table.insert(out, "")
-      table.insert(out, heading("At HEAD" .. (head and " " .. head:sub(1, 7) or "")))
-      vim.list_extend(out, coverage(item, placed))
-      if info and info.teammate and info.teammate > (from_iso(item.review and (item.review_plan or {}).comments or (item.plan or {}).comments) or item.commit_time or 0) then
-        table.insert(out, { { "  ◆ ", "RigDashYou" }, { "comments", "Normal" }, { "  new; u brings them in", "RigDashDim" } })
-      end
+    local body = { "" }
+    if not item.steps then
+      vim.list_extend(body, { { { " " .. ((item.next or {}).text or ""), "RigDashDim" } } })
+      return { head = top, body = body }
     end
-    if item.pr then
-      table.insert(out, "")
-      table.insert(out, { { item.pr, "RigDashDim" } })
+    local seen = item.reviewed ~= "" and item.reviewed or nil
+    table.insert(body, { { seen and " COMMITS SINCE YOUR LAST REVIEW" or " COMMITS", "RigDashSection" } })
+    table.insert(body, "")
+    local upto = 1
+    if git and #git.log > 0 then
+      local lines, _, cols = rail(item, git.log, head, W - 2, not seen)
+      for _, l in ipairs(lines) do
+        if type(l) == "string" then l = { { l } } end
+        table.insert(l, 1, { " " })
+        table.insert(body, l)
+      end
+      for _, c in ipairs(cols) do
+        if c.i then upto = math.max(upto, c.i) end
+      end
+    else
+      table.insert(body, { { " …", "RigDashDim" } })
     end
-    return out
+    table.insert(body, "")
+    table.insert(body, { { " " .. string.rep("─", W - 2), "RigDashBorder" } })
+    table.insert(body, "")
+    local lw = math.floor((W - 1) / 2)
+    local left = { { { " AT HEAD " .. short(head), "RigDashSection" } }, "" }
+    for _, l in ipairs(coverage(item)) do
+      table.insert(l, 1, { " " })
+      table.insert(left, l)
+    end
+    local right = { { { "ACTIVITY", "RigDashSection" } }, "" }
+    vim.list_extend(right, git and activity(item, git.log, upto) or { { { "…", "RigDashDim" } } })
+    vim.list_extend(body, dash_ui.beside(left, right, lw, { "│  ", "RigDashBorder" }))
+    return { head = top, body = body, note = { "○ hollow = done at an older commit ", "RigDashDim" } }
   end
-  done(lines(branches[item.id]))
+  done(page(branches[item.id]))
   vim.system({ "sh", "-c", git_script }, { cwd = item.dir, text = true }, function(r)
     local git = { head = "?", changed = 0, log = {} }
     for line in (r.stdout or ""):gmatch("[^\n]+") do
       local h = line:match("^# branch%.head (.+)")
-      local b, behind, ahead = line:match("^# base (%S+) (%d+)%s+(%d+)")
-      local sha, parents, subject = line:match("^L\t(%x+)\t([^\t]*)\t(.*)")
+      local b, behind_n, ahead = line:match("^# base (%S+) (%d+)%s+(%d+)")
+      local sha, parents, time, author, subject = line:match("^L\t(%x+)\t([^\t]*)\t(%d+)\t([^\t]*)\t(.*)")
       if sha then
-        table.insert(git.log, { sha = sha, merge = parents:find(" ") ~= nil, subject = subject })
+        table.insert(git.log, { sha = sha, merge = parents:find(" ") ~= nil, time = tonumber(time), author = author, subject = subject })
       elseif h then
         git.head = h
       elseif b then
-        git.base, git.ahead, git.behind = b, ahead, behind
+        git.base, git.ahead, git.behind = b, ahead, behind_n
       elseif not line:match("^#") then
         git.changed = git.changed + 1
       end
     end
     branches[item.id] = git
-    done(lines(git))
+    vim.schedule(function() done(page(git)) end)
   end)
 end
 
@@ -920,8 +1074,24 @@ function M.open(opts)
   -- would only show the dashboard's buffer.
   if vim.g.rig_dash == 1 then vim.o.showtabline = 0 end
   local all = vim.list_extend(vim.list_extend({}, keys), skill_keys())
+  -- ⏎ in Next up on a key the board has no key for: pushing the merge rig
+  -- leaves for you, after you say yes.
+  local function run(key, item, dash)
+    if key ~= "git push" then return end
+    if vim.fn.confirm(("Push %s to its PR?"):format(item.name), "&Yes\n&No", 2) ~= 1 then return end
+    local done = dash.busy(item.id, "pushing")
+    vim.system({ "git", "-C", item.dir, "push", "-q" }, { text = true }, function(r)
+      vim.schedule(function()
+        done()
+        local msg = vim.trim((r.stderr or "") .. (r.stdout or ""))
+        vim.notify(r.code == 0 and "pushed " .. item.name or msg, r.code == 0 and vim.log.levels.INFO or vim.log.levels.ERROR)
+        if item.pr and prs[item.pr] then prs[item.pr].at = 0 end
+        dash.refresh()
+      end)
+    end)
+  end
   require("rig.dash").open({
-    groups = groups, items = items, details = details, keys = all,
+    groups = groups, items = items, details = details, keys = all, run = run,
   })
 end
 
