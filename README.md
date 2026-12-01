@@ -3,7 +3,7 @@
 Run several coding tasks side by side from Neovim: one git worktree, terminal session, and agent per task, and a board that shows whose turn each one is.
 
 - **Worktrees.** `rig ticket ABC-123` makes a worktree and session for the ticket and starts your agent skill in it. `rig review <PR URL>` does the same for a teammate's PR, without an agent.
-- **Board.** `rig dash` lists every worktree with its steps (plan, build, self-review, push, your review, tests, verify, ready), what waits on you and the key that does it. Space opens the selected one's page: its commits, each step pinned to the commit it covers so work done on an older commit stands out, the steps as they stand at HEAD, and recent activity. Tab shows Next up. The key bar shows only the keys for the selected worktree's next step, n starts a new ticket, review, adopted PR or plain worktree, and ? lists every key by what it's for.
+- **Board.** `rig dash` lists every worktree with its steps (plan, build, self-review, push, your review, tests, verify, ready), what waits on you and the key that does it. Space opens the selected one's page: its commits, each step pinned to the commit it covers so work done on an older commit stands out, the steps as they stand at HEAD, and recent activity. Tab shows Runs. The key bar shows only the keys for the selected worktree's next step, n starts a new ticket, review, adopted PR or plain worktree, and ? lists every key by what it's for.
 
 Sessions come from [mux](https://github.com/snesjhon/mux.nvim), which rig builds on: each worktree gets its own mux session through rig's session source.
 
@@ -51,6 +51,10 @@ return {
       copy = { "build/modules" },            -- ignored files each new worktree needs, or a
                                              -- function(dir) returning them for that checkout
       on_stop = "./dev-server stop",         -- runs in the worktree when park or rm stops its session
+      runs = {                               -- long commands each worktree runs, on the Runs page
+        { "build", "./build.sh", key = "b" },  -- name of the mux run tab the command opens, command, key
+        { "server", "./dev-server start", key = "s", stop = "./dev-server stop", status = "./dev-server port" },
+      },
       skills = {
         ticket = "/gh-ticket",               -- rig ticket <id>
         adopt = "/gh-ticket adopt",          -- rig adopt <PR URL>
@@ -80,7 +84,9 @@ Point mux's float at the board, and its float key shows or hides it over the cur
 float = { "rig", "dash", "--float" },
 ```
 
-Next up (Tab) shows what waits on you, ranked by who it unblocks (an idle agent first, then teammates). The selected one gets a card with its reason and the key that does it. The keys work the same on every page: ⏎ jumps to the session, the item's key does its action, Space opens its page, Esc goes back, Tab switches between the board and Next up, n starts something new, and ? lists every key.
+Runs (Tab) lists each worktree's runs from the config, such as a build, a server, and an app that connects to it, and how each stands: running (with what its `status` command prints, such as the port), failed, done, or stopped. h and l pick a run, each run's key starts it, x stops the picked one, and ⏎ shows its tab. Each run's command opens a mux run tab of the worktree's session named after the run (mux's `open_tab` with `{ run = true }`). The tab closes when the command succeeds or is stopped and stays open when it fails, so the error is there to read. On the Runs page only these keys work, so a board key such as d (remove the worktree) can't fire by mistake.
+
+On the board and the detail page, ⏎ jumps to the session, the item's key does its action, Space opens its page, Esc goes back, Tab switches between the board and Runs, n starts something new, and ? lists every key.
 
 ## Commands
 
