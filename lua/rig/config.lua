@@ -8,7 +8,9 @@
 --                session per worktree through rig's session source (lua/rig/source.lua),
 --                with the repo session's tabs
 --     copy       paths relative to the repo that git ignores but a new worktree
---                needs, such as build output or local data; copied into each worktree
+--                needs, such as build output or local data; copied into each worktree.
+--                Or a function(dir) that returns them, for a list that depends on the
+--                worktree's branch
 --     skills     name -> skill, the agent skills rig runs for this repo (see below)
 --     on_stop    a shell command rig runs in a worktree's folder when it stops the
 --                worktree's session (park, rm), for what the session started that

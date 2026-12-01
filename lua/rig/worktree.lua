@@ -70,9 +70,13 @@ end
 -- Copies the paths in session `def`'s `copy` list, relative to the repo, from
 -- the repo at `root` into new worktree `dir`. They are files git ignores, such as
 -- local build output, that a worktree needs to run but git won't check out.
--- -c clones on APFS, so large files take no extra space; plain cp is the fallback.
+-- `copy` can be a function of the worktree's folder, called after checkout, for
+-- a list that depends on the branch. -c clones on APFS, so large files take no
+-- extra space; plain cp is the fallback.
 local function copy_ignored(def, root, dir)
-  for _, rel in ipairs(def.copy or {}) do
+  local list = def.copy
+  if type(list) == "function" then list = list(dir) end
+  for _, rel in ipairs(list or {}) do
     local from, to = vim.fs.joinpath(root, rel), vim.fs.joinpath(dir, rel)
     local stat = vim.uv.fs_stat(from)
     if stat then
