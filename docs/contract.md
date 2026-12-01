@@ -30,14 +30,14 @@ Comments: <ISO time, UTC, of the newest PR review or comment a revision has read
 
 `Status` is one of:
 
-| Status | Board column | Whose turn |
+| Status | Board step | Whose turn |
 |---|---|---|
-| `planning` | Plan | yours: the plan is ready to approve |
-| `revise` | Plan | the agent's: it is changing the plan |
-| `approved` | Building | the agent's |
-| `building` (any text after it, like `building 2/3`) | Building | the agent's |
-| `review` | Self-review | the agent's |
-| `pr-open` | PR open | yours: review code (or test, once the kit covers HEAD), then build tests when the repo has a test skill, then mark the draft ready (`y`); after that, yours again on new teammate comments |
+| `planning` | plan | yours: the plan is ready to approve |
+| `revise` | plan | the agent's: it is changing the plan |
+| `approved` | build | the agent's |
+| `building` (any text after it, like `building 2/3`) | build | the agent's |
+| `review` | self | the agent's |
+| `pr-open` | push to ready | yours: review code (or test, once the kit covers HEAD), then build tests when the repo has a test skill, then mark the draft ready (`y`); after that, yours again on new teammate comments |
 
 `PR` is the pull request's URL, once there is one. `Self-review` names the commit the agent's own code review last covered; the skill writes it when the review and its fixes are committed. A `## Revision N` heading starts a round of changes on an open PR, and ` (pushed)` at its end closes it.
 
@@ -54,14 +54,14 @@ It pushes a rebase when the tests pass, and never pushes a merge. A rebase or me
 
 `rig replan` has the agent reread the ticket and rewrite the plan for where the work stands, at any Status while the agent isn't working. It runs the `replan` skill. When the branch was stacked on a PR (`on`) that has since merged, rig first moves the branch's own commits onto the base that PR merged into, cutting where the branch left the PR's commits, so a squash merge works too. A pushed branch is force-pushed with a lease, and only while its PR is a draft: rig refuses the move once the PR is out of draft. The skill learns the PR merged from `on`. When the move stops on conflicts, rig starts the skill with the rebase in progress, and the skill resolves them first.
 
-The board's Ticket panel lists each step and whether it is done:
+The board shows a ticket's steps as a row of glyphs: `●` done, `◐` the agent is on it, `◆` yours, `✕` failed, `○` done at a commit older than HEAD, `·` not yet. Details pins each step to the commit it covers.
 
-| Row | Done when | Otherwise |
+| Step | Done when | Otherwise |
 |---|---|---|
 | plan | Status is past `planning` and `revise` | ready to approve (`p`), or revising |
 | build | Status is past `building` | the text after `building`, such as `phase 2/3` |
-| self-review | `Self-review` covers HEAD | `running` while Status is `review` |
-| pushed | the branch has no commits the PR lacks; shown only when it has some | push them (`git push`) |
+| self | `Self-review` covers HEAD | `running` while Status is `review` |
+| push | the branch has no commits the PR lacks | push them (`git push`) |
 | you | your mark (`m`) covers HEAD | `r` reviews, `m` marks |
 | tests | `test.md` is ready at HEAD | `t` builds them |
 | verify | `verify.md` passed at HEAD | |
@@ -101,7 +101,7 @@ Verify: <running | passed | failed> (at <commit>)
 
 The skill writes `Verify: running` when it starts and `passed` or `failed` with the commit it checked as its last edit. The rest of the file is the skill's, such as what it checked and what it couldn't. The board shows `verifying` while it runs, adds `verified` or `verify failed` to the step when the result is for the newest commit (`review code, verified`, `test, verify failed`), and lists an older result as older. A new result ends parking.
 
-In a `rig review` worktree, the board reads the `Status`, `Round` and `Tests` lines, with `walkthrough.json`'s `head`, to show each piece as current or not for the PR's newest commit, and to name the review's step:
+In a `rig review` worktree, the board reads the `Status`, `Round` and `Tests` lines, with `walkthrough.json`'s `head`, to show each step (plan, walk, tests, verify, you) as current or not for the PR's newest commit, and to name what waits on you:
 
 | Step | Whose turn | Key |
 |---|---|---|
