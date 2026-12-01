@@ -3,7 +3,8 @@
 -- name and the two do the same thing. Each action is:
 --   verb    the rig command: `rig <verb> [name]`, by default on the worktree
 --           this shell is in
---   key     its board key, desc its label there
+--   key     its board key, desc its label there, and group its section in the
+--           board's key list: plan, check, pr or tidy
 --   run     function(t, ui) acting on worktree `t` (see M.target), through `ui`,
 --           which the board and the command each give (see board_ui in
 --           lua/rig/board.lua and cli_ui below); the board's ui also has
@@ -579,16 +580,15 @@ local function worktree(fn)
 end
 
 M.list = {
-  { verb = "plan", key = "p", run = plan, desc = "open plan (review plan when reviewing)" },
-  { verb = "update", key = "u", run = update, desc = "bring the PR's new commits and comments into the plan" },
-  { verb = "rebase", key = "b", run = rebase, desc = "bring your PR up to date with its base (rebase a draft, merge once ready)" },
-  { verb = "replan", key = "P", run = replan_board, cli = replan_cli,
-    desc = "reread the ticket and rewrite the plan (moves a branch off a merged PR it was stacked on)" },
-  { verb = "review", key = "r", run = review, cli = review_cli, desc = "review code" },
-  { verb = "mark", key = "m", run = mark, desc = "mark code reviewed" },
-  { verb = "pr", key = "o", run = pr, desc = "open PR in browser" },
-  { verb = "ready", key = "y", run = ready, desc = "mark your draft PR ready for review" },
-  { verb = "revise", key = "s", run = revise, skill = true, desc = "send your review to the agent (rig revise)" },
+  { verb = "plan", key = "p", group = "plan", run = plan, desc = "open the plan" },
+  { verb = "update", key = "u", group = "plan", run = update, desc = "pull in the PR's new commits and comments" },
+  { verb = "rebase", key = "b", group = "pr", run = rebase, desc = "catch up with its base" },
+  { verb = "replan", key = "P", group = "plan", run = replan_board, cli = replan_cli, desc = "rewrite it from the ticket" },
+  { verb = "review", key = "r", group = "check", run = review, cli = review_cli, desc = "review the code" },
+  { verb = "mark", key = "m", group = "check", run = mark, desc = "mark it reviewed" },
+  { verb = "pr", key = "o", group = "pr", run = pr, desc = "open in the browser" },
+  { verb = "ready", key = "y", group = "pr", run = ready, desc = "mark ready for review" },
+  { verb = "revise", key = "s", group = "check", run = revise, skill = true, desc = "send my review to the agent" },
   -- The Start menu's choices (n on the board): start is the choice's key there.
   { verb = "ticket", start = "t", label = "Ticket", note = "The agent plans it, builds it and opens a draft PR.",
     prompt = "Ticket id or URL, then any notes: ", cli = worktree("ticket"), desc = "start a ticket with the agent" },
@@ -599,9 +599,8 @@ M.list = {
     prompt = "Your PR's URL, then any notes: ", cli = worktree("adopt"), desc = "adopt one of your PRs" },
   { verb = "new", start = "w", label = "Plain worktree", note = "A branch and session, no agent.",
     prompt = "Branch name: ", cli = worktree("new"), desc = "new worktree without an agent" },
-  { verb = "park", key = "x", run = park,
-    desc = "park: stop the session and hide it from your turn until something changes (again to unpark)" },
-  { verb = "rm", key = "d", run = rm, cli = worktree("rm"), desc = "remove worktree" },
+  { verb = "park", key = "x", group = "tidy", run = park, desc = "park (again to unpark)" },
+  { verb = "rm", key = "d", group = "tidy", run = rm, cli = worktree("rm"), desc = "remove the worktree" },
 }
 
 -- The worktree in `name`'s folder, or without a name the git worktree this shell

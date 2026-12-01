@@ -1022,20 +1022,49 @@ function M.open(opts)
     api.nvim_win_call(panels.body.win, function() vim.cmd("normal! " .. api.nvim_replace_termcodes(cmd, true, false, true)) end)
   end
 
-  local help = {}
-  for _, k in ipairs(keys) do
-    table.insert(help, "  " .. pad((k[1]:gsub("<CR>", "⏎")), 6) .. " " .. k.desc)
+  -- The sections of the key list, in order, by the group each key names.
+  local sections = {
+    { "start", "Start" }, { "check", "Check the work" }, { "plan", "The plan" },
+    { "pr", "The PR" }, { "tidy", "Tidy up" }, { "move", "Get around" },
+  }
+
+  -- The key list: what the selected worktree waits on now, then every key by
+  -- what it's for. Movement keys (j k, 1-9, ^d ^u) are left out.
+  local function help_lines()
+    local lines = { "" }
+    local function row(lhs, desc, hl)
+      table.insert(lines, { { "  " }, { pad(key_name(lhs), 5), hl or "RigDashBold" }, { " " .. desc } })
+    end
+    local item = selected()
+    local now = now_keys(item)
+    if #now > 0 then
+      table.insert(lines, { { "  Now, for " .. item.name .. (item.reason and item.reason ~= "" and " (" .. item.reason .. ")" or ""), "RigDashYouBold" } })
+      for _, k in ipairs(now) do
+        row(k[1], k[2], k.hl)
+      end
+      table.insert(lines, "")
+    end
+    local by = {}
+    for _, k in ipairs(keys) do
+      local g = k.group or "check"
+      by[g] = by[g] or {}
+      table.insert(by[g], k)
+    end
+    by.move = vim.list_extend(by.move or {}, {
+      { "<Space>", desc = "details (esc goes back)" }, { "<Tab>", desc = "board / Next up" },
+    })
+    for _, sec in ipairs(sections) do
+      if by[sec[1]] then
+        table.insert(lines, { { "  " .. sec[2], "RigDashSection" } })
+        for _, k in ipairs(by[sec[1]]) do
+          row(k[1], k.desc)
+        end
+        table.insert(lines, "")
+      end
+    end
+    table.insert(lines, vim.list_extend({ { "  " } }, vim.deepcopy(M.legend)))
+    return lines
   end
-  vim.list_extend(help, {
-    "  j k    move (in details: the next or previous worktree)",
-    "  ⇥      switch between the board and Next up",
-    "  ␣      the selected worktree's details; esc goes back",
-    "  1-9    Next up: jump to that one",
-    "  ^d ^u  scroll",
-    "  q      quit (from details: go back)",
-    "",
-    "  " .. table.concat(vim.tbl_map(function(c) return c[1] end, M.legend)),
-  })
 
   local buf = panels.body.buf
   local function map(lhs, fn) vim.keymap.set("n", lhs, fn, { buffer = buf, nowait = true }) end
@@ -1064,27 +1093,7 @@ function M.open(opts)
     if view == "detail" then return go(back) end
     close()
   end)
-  map("?", function()
-    local hbuf = scratch()
-    set_lines(hbuf, help)
-    local w = 0
-    for _, line in ipairs(help) do
-      w = math.max(w, width(line) + 2)
-    end
-    local win = api.nvim_open_win(hbuf, true, {
-      relative = "editor",
-      row = math.floor((vim.o.lines - #help) / 2),
-      col = math.floor((vim.o.columns - w) / 2),
-      width = w,
-      height = #help,
-      border = "rounded",
-      title = " Keys ",
-      zindex = 20,
-    })
-    for _, l in ipairs({ "q", "?", "<Esc>" }) do
-      vim.keymap.set("n", l, function() api.nvim_win_close(win, true) end, { buffer = hbuf, nowait = true })
-    end
-  end)
+  map("?", function() popup("Keys", help_lines(), { ["?"] = function() end }) end)
 
   local group = api.nvim_create_augroup("dash_" .. base_buf, { clear = true })
   api.nvim_create_autocmd("VimResized", { group = group, callback = draw })

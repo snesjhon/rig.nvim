@@ -1023,7 +1023,7 @@ local keys = {
     if float then cli.call(current, "return require('mux.session').hide_overlay()") end
     local ok, err = cli.switch(current, item.name)
     if not ok then warn(err) end
-  end, desc = "jump to session" },
+  end, desc = "open the session", group = "move" },
 }
 -- n: one menu for everything that makes a worktree, so those don't each take a key.
 table.insert(keys, { "n", function(item, dash)
@@ -1034,18 +1034,18 @@ table.insert(keys, { "n", function(item, dash)
     end
   end
   require("rig.dash").menu("Start new", choices)
-end, desc = "start new: ticket, review, adopt, plain worktree" })
+end, desc = "start new: ticket, review, adopt, plain", group = "start" })
 for _, a in ipairs(actions.list) do
   if a.key then
     table.insert(keys, { a.key, function(item, dash)
       if item then a.run(item, board_ui(item, dash)) end
-    end, desc = a.desc })
+    end, desc = a.desc, group = a.group })
   end
 end
 
 -- Keys for the skills in the config that name one, each running that skill on
 -- the selected worktree when its repo has it. A skill that takes a PR URL asks
--- for one first.
+-- for one first. They list under "Check the work" in the key list.
 local function skill_keys()
   local found = {}
   for _, def in pairs(require("rig.config").sessions()) do
@@ -1069,7 +1069,7 @@ local function skill_keys()
       vim.ui.input({ prompt = "PR URL (blank for the worktree's own): " }, function(url)
         if url then go(url ~= "" and url or nil) end
       end)
-    end, desc = k.desc or ("rig " .. k.name) })
+    end, desc = k.desc or ("rig " .. k.name), group = "check" })
   end
   table.sort(list, function(a, b) return a[1] < b[1] end)
   return list
