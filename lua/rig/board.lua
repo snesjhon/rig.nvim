@@ -236,6 +236,155 @@ local function review_turn(t)
   return nil, "waiting on author", nil
 end
 
+-- A step of a worktree's pipeline: { name, state, at, note }. state is "done",
+-- "agent" (the agent is on it), "you", "fail", "old" (done, but at a commit
+-- older than HEAD), or "todo". at is the commit it covers, when it records one.
+local function piece(name, head, at, missing)
+  if at and same_commit(head, at) then return { name = name, state = "done", at = at } end
+  if at then return { name = name, state = "old", at = at, note = missing } end
+  return { name = name, state = "todo", note = missing }
+end
+
+local function verify_step(item, head)
+  local v = item.verify
+  if not v then return { name = "verify", state = "todo", note = "not run" } end
+  if v.state == "running" then return { name = "verify", state = "agent", note = "running" } end
+  if v.at and same_commit(head, v.at) then
+    return { name = "verify", state = v.state == "passed" and "done" or "fail", at = v.at, note = v.state }
+  end
+  return { name = "verify", state = "old", at = v.at, failed = v.state == "failed", note = (v.state or "?") .. " on an older commit" }
+end
+
+-- Your own ticket's steps, in the order it goes through them.
+local function ticket_steps(item)
+  local s, plan, head, info = item.stage or "", item.plan or {}, item.head, item.pr_info or {}
+  local steps = {}
+  local function add(step) table.insert(steps, step) end
+  if s == "planning" then
+    add({ name = "plan", state = "you", note = "ready to approve" })
+  elseif s == "revise" then
+    add({ name = "plan", state = "agent", note = "revising" })
+  elseif s == "" then
+    add({ name = "plan", state = item.agent == "working" and "agent" or "todo", note = "none yet" })
+  else
+    add({ name = "plan", state = "done", note = "approved" })
+  end
+  if s == "approved" or s:match("^building") then
+    add({ name = "build", state = "agent", note = s == "approved" and "starting" or (s:gsub("^building ?", "")) })
+  elseif s == "review" or s == "pr-open" or item.pr then
+    add({ name = "build", state = "done" })
+  else
+    add({ name = "build", state = "todo", note = "after the plan is approved" })
+  end
+  if s == "review" then
+    add({ name = "self", state = "agent", note = "running" })
+  else
+    add(piece("self", head, plan.self_review, "runs after the build"))
+  end
+  if not item.pr then
+    add({ name = "push", state = "todo", note = "no PR yet" })
+  elseif (item.unpushed or 0) > 0 then
+    local n = item.unpushed
+    add({ name = "push", state = "you", note = ("%s%d commit%s not on the PR"):format(item.merge and "merged; " or "", n, n == 1 and "" or "s") })
+  else
+    add({ name = "push", state = "done" })
+  end
+  add(piece("you", head, item.reviewed ~= "" and item.reviewed or nil, "r reviews, m marks"))
+  local tests = item.tests or {}
+  if tests.state == "building" then
+    add({ name = "tests", state = "agent", note = "building" })
+  else
+    add(piece("tests", head, tests.at, "t builds them"))
+  end
+  add(verify_step(item, head))
+  if not info.number then
+    add({ name = "ready", state = "todo", note = "no PR yet" })
+  elseif info.draft then
+    add({ name = "ready", state = "todo", note = "draft; y marks it ready" })
+  else
+    add({ name = "ready", state = "done", note = "out of draft" })
+  end
+  return steps
+end
+
+-- A teammate's PR you review, against the PR's newest commit.
+local function review_steps(item)
+  local rp, info = item.review_plan or {}, item.pr_info or {}
+  local head = info.head or item.head
+  local steps = {}
+  if rp.status == "drafting" or rp.status == "ask" then
+    table.insert(steps, { name = "plan", state = "agent", note = rp.status == "ask" and "answering" or "writing" })
+  else
+    table.insert(steps, piece("plan", head, rp.at, rp.at and "u updates it" or "p writes it"))
+  end
+  table.insert(steps, piece("walk", head, rp.walk_at, "comes with the plan"))
+  if rp.tests == "building" then
+    table.insert(steps, { name = "tests", state = "agent", note = "building" })
+  else
+    table.insert(steps, piece("tests", head, rp.tests_at, "t builds them"))
+  end
+  table.insert(steps, verify_step(item, head))
+  table.insert(steps, piece("you", head, item.reviewed ~= "" and item.reviewed or nil, "r reviews, m marks"))
+  return steps
+end
+
+-- What each reason in turn() and review_turn() asks of you: the key that does
+-- it, the step it belongs to, why it waits on you, and who waits on it. A key
+-- of "⏎" means jumping into the session.
+local ticket_next = {
+  ["plan ready"] = { key = "p", step = "plan", why = "The agent wrote a plan and waits for you to approve it.", unblocks = "the agent" },
+  ["review code"] = { key = "r", step = "you", why = "The branch has commits you haven't reviewed. r opens the review, m marks it done." },
+  test = { key = "⏎", step = "you", why = "The test kit covers HEAD. Work through test.md, then m marks the code reviewed." },
+  ["push the merge"] = { key = "git push", step = "push",
+    why = "rig merged the base into this ready PR and left it for you to push, since reviewers may be reading its commits.", unblocks = "reviewers" },
+  ["new comments"] = { key = "u", why = "Teammates commented since the agent last read the PR. u has the agent respond.", unblocks = "teammates" },
+  ["build tests"] = { key = "t", step = "tests", why = "You reviewed the code. The test kit comes next." },
+  ["mark ready"] = { key = "y", step = "ready", why = "Reviewed and tested. y takes the PR out of draft.", unblocks = "reviewers" },
+  ["tests stopped"] = { key = "⏎", step = "tests", why = "The agent stopped before the test kit was ready.", unblocks = "the agent" },
+  ["verify stopped"] = { key = "⏎", step = "verify", why = "The agent stopped before verify finished.", unblocks = "the agent" },
+}
+
+local review_next = {
+  ["to review"] = { key = "p", step = "plan", why = "No review plan yet. p has the agent write one." },
+  ["read plan"] = { key = "p", step = "you", why = "The review plan covers the PR's newest commit. p opens it, r walks the code." },
+  test = { key = "⏎", step = "you", why = "The test kit covers the PR's newest commit. Work through test.md." },
+  ["new commits"] = { key = "u", why = "The author pushed since your last review. u starts the next round.", unblocks = "the author" },
+  ["new replies"] = { key = "u", why = "The author replied since the plan's last round. u starts the next round.", unblocks = "the author" },
+  ["tests stopped"] = ticket_next["tests stopped"],
+  ["verify stopped"] = ticket_next["verify stopped"],
+}
+
+-- Lower ranks come first in Next up: an idle agent first, then a teammate
+-- waiting on you, then the rest.
+local function rank(unblocks)
+  if unblocks == "the agent" then return 1 end
+  if unblocks then return 2 end
+  return 3
+end
+
+-- item.next: { text, key, why, unblocks }, and the matching step marked as yours.
+local function next_action(item)
+  local reason = item.reason or ""
+  if item.turn ~= "you" then return { text = reason } end
+  local bare = reason:gsub(", verif.*$", "")
+  local n = (item.review and review_next or ticket_next)[bare]
+  if not n and item.agent == "waiting" then
+    n = { key = "⏎", why = "Claude is waiting on you" .. (item.agent_info and item.agent_info.message and ": " .. item.agent_info.message or "."), unblocks = "the agent" }
+  elseif not n and (bare:match("^stopped: ") or bare:match("^session down: ")) then
+    local s = item.stage or ""
+    n = { key = "⏎", step = s == "review" and "self" or "build", why = "The agent stopped partway through. Jump in to see why.", unblocks = "the agent" }
+  elseif not n and bare:match("^plan stopped") then
+    n = { key = "p", step = "plan", why = "The review plan stopped partway. p restarts it.", unblocks = "the agent" }
+  end
+  n = n or { key = "⏎" }
+  local key = n.key
+  if bare == "build tests" and item.skills and item.skills.test and item.skills.test.key then key = item.skills.test.key end
+  for _, step in ipairs(item.steps or {}) do
+    if step.name == n.step then step.state = "you" end
+  end
+  return { text = reason, key = key, why = n.why, unblocks = n.unblocks }
+end
+
 local signature = actions.signature
 
 -- Whether the worktree is parked (x) and nothing has changed since, which
@@ -342,7 +491,7 @@ local function items(dash)
       local sig = signature(t)
       local parked = still_parked(dir, sig)
       if parked and whose == "you" then whose, reason = nil, "parked: " .. reason end
-      table.insert(list, {
+      local item = {
         id = name,
         name = name,
         dir = dir,
@@ -375,7 +524,17 @@ local function items(dash)
         parked = parked,
         current = vim.fs.normalize(here) == vim.fs.normalize(cli.sock(name))
           or cwd == vim.fs.normalize(dir) or vim.startswith(cwd, vim.fs.normalize(dir) .. "/"),
-      })
+      }
+      if rv then
+        item.group, item.steps = "review", review_steps(item)
+      elseif plan.file or agent then
+        item.group, item.steps = "ticket", ticket_steps(item)
+      else
+        item.group = "other"
+      end
+      item.next = next_action(item)
+      item.rank = rank(item.next.unblocks)
+      table.insert(list, item)
     end
   end
   return list
