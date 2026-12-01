@@ -11,6 +11,7 @@ Each worktree rig makes has a `.rig/` folder. rig and your skills talk through i
 | `on` | `rig ticket --on <PR URL>` | The URL of the PR the branch is stacked on. |
 | `review.json` | `rig review` | The PR being reviewed: `url`, `number`, `title`, `remote`, `branch`. |
 | `title` | `rig adopt`, and the board when GitHub reports a new title | The PR's title, shown on the board. |
+| `pr.json` | The board, after each fetch from GitHub | The PR's last known details (`url`, and `info`: draft state, review decision, newest commit, newest teammate comment), so the board opens with them instead of waiting on GitHub. |
 
 A ticket skill gets the ticket id as its argument (`/my-ticket ABC-123`), and an adopt skill the PR URL. Any other skill gets the PR URL when you give one.
 

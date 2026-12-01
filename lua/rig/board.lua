@@ -71,11 +71,21 @@ end
 
 -- PR details from GitHub, fetched in the background at most every 5 minutes
 -- per PR: its number, title, author, state, newest commit, draft state, review
--- decision, and the newest review or comment by someone other than you.
+-- decision, and the newest review or comment by someone other than you. The
+-- last good fetch is saved in .rig/pr.json and read when the board opens, so
+-- the first draw puts the worktree where it was instead of moving it once
+-- GitHub answers.
 local prs, logins = {}, {}
 
-local function pr_info(url, dash)
+local function pr_info(url, dir, dash)
   local cached = prs[url]
+  if not cached then
+    local ok, saved = pcall(vim.json.decode, read(ticket_file(dir, "pr.json")) or "")
+    if ok and type(saved) == "table" and saved.url == url and type(saved.info) == "table" then
+      cached = saved.info
+      prs[url] = cached
+    end
+  end
   if cached and (cached.pending or os.time() - cached.at < 300) then return cached end
   prs[url] = vim.tbl_extend("force", cached or {}, { pending = true, at = os.time() })
   local host = url:match("^https://([^/]+)/")
@@ -84,7 +94,8 @@ local function pr_info(url, dash)
       vim.schedule(function()
         local info = { at = os.time() }
         local ok, pr = pcall(vim.json.decode, r.code == 0 and r.stdout or "")
-        if ok and type(pr) == "table" then
+        ok = ok and type(pr) == "table"
+        if ok then
           info.number, info.draft, info.decision = pr.number, pr.isDraft, pr.reviewDecision
           info.title, info.state, info.head, info.branch = pr.title, pr.state, pr.headRefOid, pr.headRefName
           info.author = type(pr.author) == "table" and pr.author.login or nil
@@ -101,6 +112,11 @@ local function pr_info(url, dash)
           for _, x in ipairs(pr.comments or {}) do
             consider(x.createdAt, x.author)
           end
+          pcall(files.write, dir, "pr.json", vim.json.encode({ url = url, info = info }) .. "\n")
+        else
+          -- A failed fetch keeps the last details, so the worktree doesn't
+          -- jump sections while GitHub is unreachable.
+          info = vim.tbl_extend("force", cached or {}, info)
         end
         prs[url] = info
         dash.refresh()
@@ -304,7 +320,7 @@ local function items(dash)
       if not rv then t.tests = actions.tests(dir) end
       t.skills = def.skills
       local url = rv and rv.url or (plan.status == "pr-open" and plan.pr)
-      t.pr = url and pr_info(url, dash) or nil
+      t.pr = url and pr_info(url, dir, dash) or nil
       -- The PR title is kept in .rig so it shows at once, and saved again only
       -- when GitHub reports a new one. Before there is a PR, the plan's heading
       -- says what the ticket is.
