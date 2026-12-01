@@ -1033,7 +1033,7 @@ table.insert(keys, { "n", function(item, dash)
       table.insert(choices, { key = a.start, label = a.label, note = a.note, run = function() start(a)(item, dash) end })
     end
   end
-  require("rig.dash").menu("Start new", choices)
+  require("rig.dash").menu("Start new", choices, item and item.repo)
 end, desc = "start new: ticket, review, adopt, plain", group = "start" })
 for _, a in ipairs(actions.list) do
   if a.key then
