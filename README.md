@@ -79,7 +79,7 @@ Point mux's float at the board, and its float key shows or hides it over the cur
 float = { "rig", "dash", "--float" },
 ```
 
-Next up (Tab) shows what waits on you, ranked by who it unblocks (an idle agent first, then teammates). The top one gets a card with its reason, and ⏎ does it; Tab skips to the next.
+Next up (Tab) shows what waits on you, ranked by who it unblocks (an idle agent first, then teammates). The selected one gets a card with its reason and the key that does it. The keys work the same on every page: ⏎ jumps to the session, the item's key does its action, Space opens its page, Esc goes back, and Tab switches between the board and Next up.
 
 ## Commands
 

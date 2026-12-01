@@ -454,15 +454,18 @@ local function card(item, w)
       list:find(" and ") and "cover" or "covers", list:find(" and ") and "them" or "it"), "Normal" } })
   end
   table.insert(body, "")
-  local act
-  if item.turn == "you" and n.key and n.key ~= "⏎" then
-    act = n.key == "git push" and "git push" or (n.key .. " " .. (n.text or ""))
-  else
-    act = "jump to session"
+  -- The item's own key does the action, as on the board. One without a key
+  -- (a push, a test by hand) is done in the session.
+  local buttons = {}
+  if item.turn == "you" and n.key and n.key ~= "⏎" and n.key ~= "git push" then
+    vim.list_extend(buttons, { { " " .. n.key .. "  " .. (n.text or "") .. " ", "RigDashKey" }, { "  " } })
+  elseif item.turn == "you" and n.key == "git push" then
+    vim.list_extend(buttons, { { " git push in the session ", "RigDashKey" }, { "  " } })
   end
-  table.insert(body, {
-    { " ⏎ " .. act .. " ", "RigDashKey" }, { "  " }, { " o open PR ", "RigDashButton" }, { "  " }, { " ⇥ skip ", "RigDashButton" },
+  vim.list_extend(buttons, {
+    { " ⏎ session ", "RigDashButton" }, { "  " }, { " ␣ details ", "RigDashButton" }, { "  " }, { " o open PR ", "RigDashButton" },
   })
+  table.insert(body, buttons)
 
   local border = item.turn == "you" and "RigDashYou" or item.turn == "agent" and "RigDashAge" or "RigDashBorder"
   local out = { { { "╭" .. string.rep("─", w - 2) .. "╮", border } } }
@@ -570,7 +573,7 @@ local function nextup(items, sel, W, H)
   while #right < H - 1 do
     table.insert(right, "")
   end
-  table.insert(right, { { "⇧⇥ switches to the full board", "RigDashDim" } })
+  table.insert(right, { { "⇥ switches to the full board", "RigDashDim" } })
 
   local lines = beside(left, right, lw, { "  │  ", "RigDashBorder" })
   for r, id in pairs(rrows) do
@@ -626,8 +629,6 @@ end
 --            busy(id, label), which shows a spinner and `label` on item `id`
 --            (or only in the key bar when id is nil) until the function it
 --            returns is called. label names it in the key bar
---   run      function(key, item, dash) for a next.key that isn't in keys,
---            which ⏎ in Next up runs
 --   view     "board" (default) or "next"
 --   interval ms between refreshes (default 3000)
 function M.open(opts)
@@ -693,6 +694,8 @@ function M.open(opts)
   panel("foot", false)
 
   local items, sel, closed = {}, nil, false
+  -- The list Detail was opened from, which Esc goes back to.
+  local back = "board"
   -- The detail page of each item, as its details function last gave it.
   local pages, asked = {}, nil
   -- Running actions, label by key, with the item they are for.
@@ -743,15 +746,17 @@ function M.open(opts)
     { "?", "keys", own = true },
   }
   local next_keys = {
-    { "<CR>", "do it", own = true }, { "<Tab>", "skip", own = true }, { "j/k", "move", own = true },
-    { "1-9", "jump", own = true }, { "<S-Tab>", "board", own = true }, { "q", "close", own = true },
+    { "<CR>", "session" }, { "j/k", "move", own = true }, { "1-9", "jump", own = true },
+    { "<Space>", "details", own = true }, { "<Tab>", "board", own = true }, { "?", "keys", own = true },
+    { "q", "quit", own = true },
   }
 
   local function detail_keys(item)
     local review = item and item.group == "review"
     return {
       { "<CR>", "session" }, { "p", "plan" }, { "r", review and "walk the code" or "review" }, { "t", "tests" },
-      { "c", "verify" }, { "o", "open PR" }, { "<Esc>", "board", own = true },
+      { "c", "verify" }, { "o", "open PR" }, { "j/k", "next worktree", own = true },
+      { "<Esc>", back == "next" and "next up" or "board", own = true },
     }
   end
 
@@ -816,7 +821,7 @@ function M.open(opts)
     elseif view == "next" then
       local bh = H - 2 - 2
       local lines, order, rows = nextup(items, sel, W, bh)
-      -- Next up acts on your turn, so it starts on the top of it.
+      -- Next up holds only your turn, so a selection outside it moves to the top.
       if not vim.tbl_contains(order, sel) and order[1] then
         sel = order[1]
         lines, order, rows = nextup(items, sel, W, bh)
@@ -832,7 +837,13 @@ function M.open(opts)
       local page = item and pages[item.id]
       if item and asked ~= item.id then ask_details() end
       page = page or { head = { { { " " .. (item and item.name or ""), "RigDashBrand" } } }, body = { "", "  …" } }
-      local _, _, order = board(items, groups, sel, W)
+      -- j and k go through the list Detail was opened from.
+      local order
+      if back == "next" then
+        order = select(2, nextup(items, sel, W, 1))
+      else
+        order = select(3, board(items, groups, sel, W))
+      end
       layout.order, layout.rows = order, {}
       head = page.head or {}
       body = page.body or {}
@@ -869,9 +880,8 @@ function M.open(opts)
   end
 
   local function go(v)
-    -- Next up opens on the top of your turn.
-    if v == "next" then sel = nil end
     if v == "detail" then
+      back = view
       asked = nil
       pcall(api.nvim_win_set_cursor, panels.body.win, { 1, 0 })
     end
@@ -935,20 +945,6 @@ function M.open(opts)
 
   dash = { refresh = refresh, close = close, busy = busy, draw = draw }
 
-  -- In Next up, ⏎ does what the card asks: its key, or else the jump to the
-  -- session.
-  local function do_it()
-    local item = selected()
-    if not item then return end
-    local n = item.next or {}
-    if item.turn == "you" and n.key and n.key ~= "⏎" then
-      local k = key_of(n.key)
-      if k then return k[2](item, dash) end
-      if opts.run then return opts.run(n.key, item, dash) end
-    end
-    if keys[1] then keys[1][2](item, dash) end
-  end
-
   local function scroll(cmd)
     api.nvim_win_call(panels.body.win, function() vim.cmd("normal! " .. api.nvim_replace_termcodes(cmd, true, false, true)) end)
   end
@@ -958,13 +954,12 @@ function M.open(opts)
     table.insert(help, "  " .. pad((k[1]:gsub("<CR>", "⏎")), 6) .. " " .. k.desc)
   end
   vim.list_extend(help, {
-    "  j k    move",
-    "  ␣      the selected worktree's details (esc goes back)",
-    "  ⇥      board: Next up; Next up: skip to the next",
-    "  ⇧⇥     back to the board",
+    "  j k    move (in details: the next or previous worktree)",
+    "  ⇥      switch between the board and Next up",
+    "  ␣      the selected worktree's details; esc goes back",
     "  1-9    Next up: jump to that one",
     "  ^d ^u  scroll",
-    "  q      quit (back to the board from details)",
+    "  q      quit (from details: go back)",
     "",
     "  " .. table.concat(vim.tbl_map(function(c) return c[1] end, M.legend)),
   })
@@ -972,10 +967,7 @@ function M.open(opts)
   local buf = panels.body.buf
   local function map(lhs, fn) vim.keymap.set("n", lhs, fn, { buffer = buf, nowait = true }) end
   for _, k in ipairs(keys) do
-    map(k[1], function()
-      if k[1] == "<CR>" and view == "next" then return do_it() end
-      k[2](selected(), dash)
-    end)
+    map(k[1], function() k[2](selected(), dash) end)
   end
   for lhs, d in pairs({ j = 1, k = -1, ["<Down>"] = 1, ["<Up>"] = -1, gg = -math.huge, G = math.huge }) do
     map(lhs, function() move(d) end)
@@ -987,22 +979,16 @@ function M.open(opts)
   end
   map("<Tab>", function()
     if view == "board" then return go("next") end
-    if view == "next" then
-      -- Skip: the next of your turn, round to the first.
-      local order = layout.order
-      local i = vim.fn.index(order, sel) + 1
-      if #order > 0 then pick(order[i % #order + 1]) end
-    end
+    if view == "next" then return go("board") end
   end)
-  map("<S-Tab>", function() go("board") end)
-  map("<Space>", function() go(view == "detail" and "board" or "detail") end)
+  map("<Space>", function() go(view == "detail" and back or "detail") end)
   map("<Esc>", function()
-    if view ~= "board" then go("board") end
+    if view == "detail" then go(back) end
   end)
   map("<C-d>", function() scroll("<C-d>") end)
   map("<C-u>", function() scroll("<C-u>") end)
   map("q", function()
-    if view == "detail" then return go("board") end
+    if view == "detail" then return go(back) end
     close()
   end)
   map("?", function()

@@ -847,7 +847,7 @@ local function details(item, done, W)
     local now = (item.busy or item.reason or "") .. (item.since and " · " .. ago(item.since) or "")
     local then_line
     if item.turn == "you" and n.key then
-      then_line = { "press " .. n.key .. (n.key == "git push" and "" or ": " .. (n.text or "")) .. " ", "RigDashDim" }
+      then_line = { (n.key == "git push" and "run git push in the session" or "press " .. n.key .. ": " .. (n.text or "")) .. " ", "RigDashDim" }
     elseif item.agent_info and item.running then
       then_line = { "Claude " .. item.agent_info.state .. " · " .. ago(item.agent_info.time) .. " ", "RigDashDim" }
     else
@@ -1074,24 +1074,8 @@ function M.open(opts)
   -- would only show the dashboard's buffer.
   if vim.g.rig_dash == 1 then vim.o.showtabline = 0 end
   local all = vim.list_extend(vim.list_extend({}, keys), skill_keys())
-  -- ⏎ in Next up on a key the board has no key for: pushing the merge rig
-  -- leaves for you, after you say yes.
-  local function run(key, item, dash)
-    if key ~= "git push" then return end
-    if vim.fn.confirm(("Push %s to its PR?"):format(item.name), "&Yes\n&No", 2) ~= 1 then return end
-    local done = dash.busy(item.id, "pushing")
-    vim.system({ "git", "-C", item.dir, "push", "-q" }, { text = true }, function(r)
-      vim.schedule(function()
-        done()
-        local msg = vim.trim((r.stderr or "") .. (r.stdout or ""))
-        vim.notify(r.code == 0 and "pushed " .. item.name or msg, r.code == 0 and vim.log.levels.INFO or vim.log.levels.ERROR)
-        if item.pr and prs[item.pr] then prs[item.pr].at = 0 end
-        dash.refresh()
-      end)
-    end)
-  end
   require("rig.dash").open({
-    groups = groups, items = items, details = details, keys = all, run = run,
+    groups = groups, items = items, details = details, keys = all,
   })
 end
 
