@@ -79,7 +79,7 @@ Point mux's float at the board, and its float key shows or hides it over the cur
 float = { "rig", "dash", "--float" },
 ```
 
-The float opens on Next up: what waits on you, ranked by who it unblocks (an idle agent first, then teammates), with the top one's reason and key. Tab switches to the full board.
+Tab switches the board to Next up: what waits on you, ranked by who it unblocks (an idle agent first, then teammates), with the selected one's reason and key.
 
 ## Commands
 

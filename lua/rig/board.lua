@@ -922,8 +922,6 @@ function M.open(opts)
   local all = vim.list_extend(vim.list_extend({}, keys), skill_keys())
   require("rig.dash").open({
     groups = groups, items = items, details = details, keys = all,
-    -- The float opens on what to do next; Tab shows the whole board.
-    view = float and "next" or "board",
   })
 end
 
