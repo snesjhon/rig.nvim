@@ -15,6 +15,8 @@
 --     on_stop    a shell command rig runs in a worktree's folder when it stops the
 --                worktree's session (park, rm), for what the session started that
 --                outlives it, such as a dev server; optional
+--     runs       long commands each worktree runs, such as a build or a dev server,
+--                shown on the board's runs page in this order; optional (see below)
 -- A config.local.lua next to it, when there is one, is merged in, repos by name,
 -- so private repos can live outside a shared config (it can be a link to another repo).
 --
@@ -23,6 +25,14 @@
 --   needs  the plan status the worktree must be at, so a busy agent isn't interrupted
 --   url    takes an optional PR URL; with one it also starts where there is no plan yet
 --   key    a key for it on the board, desc its label there
+-- A run is { name, cmd, key = "b", stop = "...", status = "..." }:
+--   name    the mux run tab the command opens in the worktree's session (mux's
+--           open_tab with { run = true }), which tells rig how the run stands
+--   cmd     a shell command rig runs in the worktree's folder to start it
+--   key     the runs page key that starts it
+--   stop    a shell command that stops it; without one, rig ends its tab
+--   status  a shell command whose output, when there is any, says how a running
+--           one stands, such as a server's port; optional
 -- These names have a set use: ticket (rig ticket, with the ticket id), adopt (rig
 -- adopt, with the PR URL), review-plan (rig review worktrees, writes .rig/review.md; p
 -- runs it for the first round, update for each next one),
@@ -52,6 +62,9 @@ local function load(file)
   return type(res) == "table" and res or {}
 end
 
+-- Run keys rig uses on the runs page itself (lua/rig/dash).
+local run_page_keys = { "<CR>", "q", "?", "h", "j", "k", "l", "x", "<Tab>", "<Space>", "<Esc>" }
+
 -- `spec` in its table form: { cmd, needs, key, desc, url }.
 local function skill(spec)
   if type(spec) == "string" then return { cmd = spec } end
@@ -76,6 +89,19 @@ local function check(cfg)
         error(("rig: skill %s in repo %s uses board key %s, which rig uses"):format(sname, name, spec.key), 0)
       end
     end
+    local taken = {}
+    for _, k in ipairs(run_page_keys) do
+      taken[k] = "rig"
+    end
+    for _, r in ipairs(repo.runs) do
+      if type(r.name) ~= "string" or type(r.cmd) ~= "string" then
+        error(("rig: each run in repo %s needs a name and a command"):format(name), 0)
+      end
+      if r.key and taken[r.key] then
+        error(("rig: run %s in repo %s uses runs page key %s, which %s uses"):format(r.name, name, r.key, taken[r.key]), 0)
+      end
+      if r.key then taken[r.key] = "run " .. r.name end
+    end
   end
 end
 
@@ -96,13 +122,18 @@ function M.get()
       skills[sname] = skill(spec)
     end
     repo.skills = skills
+    local runs = {}
+    for _, r in ipairs(repo.runs or {}) do
+      table.insert(runs, { name = r[1], cmd = r[2], key = r.key, stop = r.stop, status = r.status })
+    end
+    repo.runs = runs
   end
   check(cfg)
   return cfg
 end
 
 -- mux's sessions, with each repo session's worktrees, copy, and skills from the
--- rig config, and each worktree session's skills from its repo. Stops with a
+-- rig config, and each worktree session's skills and runs from its repo. Stops with a
 -- message when mux doesn't list rig's session source, since without it mux
 -- can't start a worktree's session.
 function M.sessions()
@@ -119,6 +150,7 @@ function M.sessions()
     local repo = cfg.repos[def.parent or name]
     def.skills = repo and repo.skills or {}
     def.on_stop = repo and repo.on_stop
+    def.runs = def.parent and repo and repo.runs or {}
     if repo and not def.parent then def.worktrees, def.copy = repo.worktrees, repo.copy end
   end
   return all
