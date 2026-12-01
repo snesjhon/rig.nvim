@@ -3,7 +3,7 @@
 Run several coding tasks side by side from Neovim: one git worktree, terminal session, and agent per task, and a board that shows whose turn each one is.
 
 - **Worktrees.** `rig ticket ABC-123` makes a worktree and session for the ticket and starts your agent skill in it. `rig review <PR URL>` does the same for a teammate's PR, without an agent.
-- **Board.** `rig dash` lists every worktree with its steps (plan, build, self-review, push, your review, tests, verify, ready), what waits on you and the key that does it. Details shows the selected one's steps pinned to the commits they cover, so work done on an older commit stands out. Keys open the plan, open a code review, run your skills, park, or remove.
+- **Board.** `rig dash` lists every worktree with its steps (plan, build, self-review, push, your review, tests, verify, ready), what waits on you and the key that does it. Space opens the selected one's page: its commits, each step pinned to the commit it covers so work done on an older commit stands out, the steps as they stand at HEAD, and recent activity. Tab shows Next up. Keys open the plan, open a code review, run your skills, park, or remove.
 
 Sessions come from [mux](https://github.com/snesjhon/mux.nvim), which rig builds on: each worktree gets its own mux session through rig's session source.
 
@@ -79,7 +79,7 @@ Point mux's float at the board, and its float key shows or hides it over the cur
 float = { "rig", "dash", "--float" },
 ```
 
-Tab switches the board to Next up: what waits on you, ranked by who it unblocks (an idle agent first, then teammates), with the selected one's reason and key.
+Next up (Tab) shows what waits on you, ranked by who it unblocks (an idle agent first, then teammates). The top one gets a card with its reason, and ⏎ does it; Tab skips to the next.
 
 ## Commands
 
