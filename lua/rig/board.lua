@@ -285,8 +285,8 @@ local function ticket_steps(item)
   if tests.state == "building" then
     add({ name = "tests", state = "agent", note = "building" })
   elseif tests.state == "baseline" then
-    -- A baseline shows the base, not the change, so it never counts as done.
-    add({ name = "tests", state = "todo", at = tests.baseline, note = "today's behavior only; t adds the change's checks" })
+    -- A baseline shows the base, not the change, so it gets its own mark instead of done.
+    add({ name = "tests", state = "base", at = tests.baseline, note = "today's behavior only; t adds the change's checks" })
   else
     add(piece("tests", head, tests.at, "t builds them"))
   end
@@ -734,6 +734,8 @@ local function coverage(item)
         .. (s.note and s.note ~= "" and ". " .. s.note:gsub("^%l", string.upper) or "")
     elseif s.state == "fail" then
       text = "failed at " .. short(s.at)
+    elseif s.state == "base" then
+      text = "baseline at " .. short(s.at) .. ". " .. s.note:gsub("^%l", string.upper)
     else
       text = s.note or "not yet"
     end
@@ -792,8 +794,9 @@ local function activity(item, log, upto)
   local rp = item.review_plan
   local tests = rp and { state = rp.tests, at = rp.tests_at, time = rp.tests_time } or item.tests
   if tests and tests.time then
-    add(tests.time, tests.state == "building" and "◐" or "●", tests.state == "building" and "RigDashAge" or "RigDashOk",
-      tests.state == "building" and "test kit building" or "test kit ready" .. (tests.at and " at " .. short(tests.at) or ""))
+    if tests.state == "building" then add(tests.time, "◐", "RigDashAge", "test kit building")
+    elseif tests.state == "baseline" then add(tests.time, "◇", "RigDashOk", "baseline built" .. (tests.baseline and " at " .. short(tests.baseline) or ""))
+    else add(tests.time, "●", "RigDashOk", "test kit ready" .. (tests.at and " at " .. short(tests.at) or "")) end
   end
   if rp and rp.time then add(rp.time, "✎", "Normal", "review plan " .. (rp.status or "") .. (rp.at and " at " .. short(rp.at) or ""))
   elseif item.plan and item.plan.time then add(item.plan.time, "✎", "Normal", "plan " .. (item.plan.status or "written")) end

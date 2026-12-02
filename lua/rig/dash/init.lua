@@ -156,12 +156,14 @@ M.glyphs = {
   you = { "◆", "RigDashYou" },
   fail = { "✕", "RigDashBad" },
   old = { "○", "RigDashDim" },
+  base = { "◇", "RigDashOk" },
   todo = { "·", "RigDashDim" },
 }
 
 M.legend = {
   { "● done", "RigDashOk" }, { "   " }, { "◐ agent", "RigDashAge" }, { "   " }, { "◆ you", "RigDashYou" }, { "   " },
-  { "✕ failed", "RigDashBad" }, { "   ○ older commit   · not yet", "RigDashDim" },
+  { "✕ failed", "RigDashBad" }, { "   " }, { "◇ baseline", "RigDashOk" },
+  { "   ○ older commit   · not yet", "RigDashDim" },
 }
 
 local turns = { you = { "◆ you", "RigDashYouBold" }, agent = { "◐ agent", "RigDashAgeBold" } }
