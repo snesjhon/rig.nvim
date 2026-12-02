@@ -418,7 +418,7 @@ end
 -- worktree session `session` (default: the one this shell is in), through run_skill.
 -- review-plan runs only in rig review worktrees. A skill with `needs` runs only
 -- at that plan status, since typing into an agent that is still working would
--- interrupt it; revise always needs pr-open. In a rig review worktree, which has
+-- interrupt it; apply always needs pr-open. In a rig review worktree, which has
 -- no plan, it runs unless the review plan is drafting or answering questions. One with `url` takes a PR URL, and
 -- with one it can also start in a worktree with no plan yet, which is idle.
 function M.skill(name, args)
@@ -433,14 +433,14 @@ function M.skill(name, args)
   if url and not url:match("^https://[%w./_-]+$") then fail(url .. " has characters rig " .. name .. " can't pass on") end
   if name == "review-plan" then
     if not ensure_review_json(dir) then fail(sname .. " is not a rig review worktree") end
-  elseif s.needs and name ~= "revise" and vim.uv.fs_stat(files.path(dir, "review.json")) then
+  elseif s.needs and name ~= "apply" and vim.uv.fs_stat(files.path(dir, "review.json")) then
     -- A review worktree has no plan, so its review plan's Status tells whether the agent is busy.
     local status = files.field(files.read(dir, "review.md"), "Status")
     if status == "drafting" or status == "ask" then
       fail(("%s is still working on its review plan (Status: %s)"):format(sname, status))
     end
   else
-    local needs = name == "revise" and "pr-open" or s.needs
+    local needs = name == "apply" and "pr-open" or s.needs
     local status = files.plan_status(dir)
     if needs and status ~= needs and not (s.url and url and not status) then
       fail(("%s isn't at %s yet (%s)"):format(sname, needs, status and "Status: " .. status or "no plan"))

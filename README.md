@@ -58,7 +58,7 @@ return {
       skills = {
         ticket = "/gh-ticket",               -- rig ticket <id>
         adopt = "/gh-ticket adopt",          -- rig adopt <PR URL>
-        revise = "/gh-ticket revise",        -- send your review to the agent
+        apply = "/gh-ticket apply",          -- send your review to the agent
         resolve = { "/gh-ticket resolve", needs = "pr-open" }, -- fix the conflicts rig rebase hits
         replan = "/gh-ticket replan",        -- rig replan: reread the ticket, rewrite the plan
         ["review-plan"] = "/gh-pr-review",   -- plan a review of a teammate's PR
@@ -109,7 +109,7 @@ rig mark [name]                   m  mark the code reviewed
 rig accept [name]                 a  accept a failed verify, so it counts as done (again to undo)
 rig pr [name]                     o  open the PR in the browser
 rig ready [name]                  y  mark your draft PR ready for review
-rig revise [name]                 s  send your review to the agent
+rig apply [name]                  s  send your review to the agent
 rig park [name]                   x  stop the session and hide it until something changes
 rig rm [name]                     d  stop the session, remove the worktree, keep the branch
 rig <skill> [name] [PR URL]       run a skill from the config

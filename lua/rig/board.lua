@@ -977,7 +977,7 @@ local function board_ui(item, dash)
       if open_in(require("rig.open").review_tab, opts) then return end
       require("rig.open").review(opts, {
         refresh = dash.refresh,
-        revise = function() rig(dash, { "revise", item.name }, { item = item, label = "sending your review to the agent" }) end,
+        apply = function() rig(dash, { "apply", item.name }, { item = item, label = "sending your review to the agent" }) end,
       })
     end,
     skill = function(name, label) rig(dash, { name, item.name }, { item = item, label = label }) end,

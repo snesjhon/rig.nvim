@@ -39,15 +39,15 @@ Comments: <ISO time, UTC, of the newest PR review or comment a revision has read
 | `review` | self | the agent's |
 | `pr-open` | push to ready | yours: review code (or test, once the kit covers HEAD), then build tests when the repo has a test skill, then mark the draft ready (`y`); after that, yours again on new teammate comments |
 
-`PR` is the pull request's URL, once there is one. `Self-review` names the commit the agent's own code review last covered; the skill writes it when the review and its fixes are committed. Each round of changes on an open PR (revise, respond, rebase, merge) gets its own file, `rounds/NN-<kind>.md`, so `plan.md` only shows the work as it stands now. The plan links every round in a list, and Status stays in the plan:
+`PR` is the pull request's URL, once there is one. `Self-review` names the commit the agent's own code review last covered; the skill writes it when the review and its fixes are committed. Each round of changes on an open PR (apply, respond, rebase, merge) gets its own file, `rounds/NN-<kind>.md`, so `plan.md` only shows the work as it stands now. The plan links every round in a list, and Status stays in the plan:
 
 ```
 ## Rounds
-1. [Revise: <topic>](rounds/01-revise.md), pushed
+1. [Apply: <topic>](rounds/01-apply.md), pushed
 2. [Respond: <topic>](rounds/02-respond.md), open
 ```
 
-A revise or respond round is `open` until the skill pushes it, then `pushed`; a rebase or merge round is `done`. While a round is open you answer in its file, then set Status in the plan as usual. `rig replan` rewrites the plan, keeps the Rounds list, and leaves `rounds/` alone.
+An apply or respond round is `open` until the skill pushes it, then `pushed`; a rebase or merge round is `done`. While a round is open you answer in its file, then set Status in the plan as usual. `rig replan` rewrites the plan, keeps the Rounds list, and leaves `rounds/` alone.
 
 `rig rebase` on a ticket at `pr-open` brings the branch up to date with the PR's base. A draft PR is rebased and force-pushed (with a lease, so it never overwrites someone else's push). A PR out of draft gets a merge commit that rig leaves for you to push, since a reviewer may be reading its commits; the board shows `push the merge` until you do. When the rebase or merge stops on conflicts, rig runs the `resolve` skill with it still in progress (without one, rig undoes it). The skill resolves the conflicts, runs the tests, and writes a round file that says what conflicted and how it resolved each one, under one of these headings:
 
@@ -58,7 +58,7 @@ A revise or respond round is `open` until the skill pushes it, then `pushed`; a 
 
 It pushes a rebase when the tests pass, and never pushes a merge. A rebase or merge without conflicts adds no round.
 
-`rig update` on a ticket at `pr-open` fast-forwards the branch to the PR's newest push, then looks for reviews and comments newer than `Comments` (without it, newer than the commit that was checked out). When a teammate left some it runs `respond`, which takes your new comments too; when only you did, `revise`. The skill writes `Comments` when it reads them, so the next update skips them. When GitHub reports that the PR conflicts with its base, `rig update` says so and points to `rig rebase`.
+`rig update` on a ticket at `pr-open` fast-forwards the branch to the PR's newest push, then looks for reviews and comments newer than `Comments` (without it, newer than the commit that was checked out). When a teammate left some it runs `respond`, which takes your new comments too; when only you did, `apply`. The skill writes `Comments` when it reads them, so the next update skips them. When GitHub reports that the PR conflicts with its base, `rig update` says so and points to `rig rebase`.
 
 `rig replan` has the agent reread the ticket and rewrite the plan for where the work stands, at any Status while the agent isn't working. It runs the `replan` skill. When the branch was stacked on a PR (`on`) that has since merged, rig first moves the branch's own commits onto the base that PR merged into, cutting where the branch left the PR's commits, so a squash merge works too. A pushed branch is force-pushed with a lease, and only while its PR is a draft: rig refuses the move once the PR is out of draft. The skill learns the PR merged from `on`. When the move stops on conflicts, rig starts the skill with the rebase in progress, and the skill resolves them first.
 
@@ -75,7 +75,7 @@ The board shows a ticket's steps as a row of glyphs: `●` done, `◐` the agent
 | verify | `verify.md` passed at HEAD, or failed and you accepted it (`a`) | |
 | ready | the PR is out of draft | |
 
-Skills with `needs = "pr-open"` (and `revise`) run only at `pr-open`, so rig never types into an agent that is still working. In a `rig review` worktree, which has no plan, they run unless `review.md` says `Status: drafting` or `ask`.
+Skills with `needs = "pr-open"` (and `apply`) run only at `pr-open`, so rig never types into an agent that is still working. In a `rig review` worktree, which has no plan, they run unless `review.md` says `Status: drafting` or `ask`.
 
 ### review.md (review-plan skill)
 

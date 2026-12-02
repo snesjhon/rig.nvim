@@ -21,7 +21,7 @@
 -- so private repos can live outside a shared config (it can be a link to another repo).
 --
 -- A skill is the command typed into the agent, or a table with it first:
---   { "/my-ticket revise", needs = "pr-open", key = "r", desc = "...", url = true }
+--   { "/my-ticket apply", needs = "pr-open", key = "r", desc = "...", url = true }
 --   needs  the plan status the worktree must be at, so a busy agent isn't interrupted
 --   url    takes an optional PR URL; with one it also starts where there is no plan yet
 --   key    a key for it on the board, desc its label there
@@ -36,7 +36,7 @@
 -- These names have a set use: ticket (rig ticket, with the ticket id), adopt (rig
 -- adopt, with the PR URL), review-plan (rig review worktrees, writes .rig/review.md; p
 -- runs it for the first round, update for each next one),
--- revise (sends your review of the worktree's PR to the agent), and resolve (fixes
+-- apply (sends your review of the worktree's PR to the agent), and resolve (fixes
 -- the conflicts rig rebase stops on, and notes how in the plan), and replan
 -- (rig replan: rereads the ticket and rewrites the plan). Any other name
 -- is a command of its own: `rig <name> [worktree] [url]`.
@@ -121,6 +121,9 @@ function M.get()
     for sname, spec in pairs(repo.skills or {}) do
       skills[sname] = skill(spec)
     end
+    -- revise is the old name of apply, so older configs keep working.
+    if skills.revise and not skills.apply then skills.apply = skills.revise end
+    skills.revise = nil
     repo.skills = skills
     local runs = {}
     for _, r in ipairs(repo.runs or {}) do
