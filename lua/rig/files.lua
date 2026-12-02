@@ -68,7 +68,14 @@ function M.field(text, key)
   return text and ("\n" .. text):match("\n" .. key .. ": ([^\n]*)") or nil
 end
 
+-- Plans written before the rename say revise or review; they read as rework and
+-- self-review, so a ticket in progress keeps working.
+local renamed = { revise = "rework", review = "self-review" }
+
+-- Plan Status `s` under its current name.
+function M.status(s) return s and renamed[s] or s end
+
 -- The Status line of the worktree's plan, or nil without a plan.
-function M.plan_status(dir) return M.field(M.read(dir, "plan.md"), "Status") end
+function M.plan_status(dir) return M.status(M.field(M.read(dir, "plan.md"), "Status")) end
 
 return M
