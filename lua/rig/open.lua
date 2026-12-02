@@ -10,10 +10,10 @@ local M = {}
 --              worktree's own PR, or its branch when there is none)
 --   on_submit  function(head) to call once you submit, with the commit reviewed
 -- Submitting marks that commit reviewed, and for your own open PR offers to hand
--- the review to the agent with rig revise. opts:
+-- the review to the agent with rig apply. opts:
 --   name, dir   the worktree session and its folder
 --   number      the PR a rig review worktree reviews, else nil
--- hooks (only from a board in this nvim): refresh() and revise() run there.
+-- hooks (only from a board in this nvim): refresh() and apply() run there.
 function M.review(opts, hooks)
   hooks = hooks or {}
   local cli = require("mux.cli")
@@ -32,13 +32,13 @@ function M.review(opts, hooks)
     pr = opts.number,
     on_submit = function(head)
       pcall(files.write, opts.dir, "reviewed", head .. "\n")
-      if opts.number or files.plan_status(opts.dir) ~= "pr-open" or not skills.revise then return refresh() end
-      if vim.fn.confirm("Send your review to the agent with rig revise?", "&Yes\n&No", 2) ~= 1 then return refresh() end
-      if hooks.revise then return hooks.revise() end
-      vim.system({ require("rig.paths").bin(), "revise", opts.name }, { text = true }, function(r)
+      if opts.number or files.plan_status(opts.dir) ~= "pr-open" or not skills.apply then return refresh() end
+      if vim.fn.confirm("Send your review to the agent with rig apply?", "&Yes\n&No", 2) ~= 1 then return refresh() end
+      if hooks.apply then return hooks.apply() end
+      vim.system({ require("rig.paths").bin(), "apply", opts.name }, { text = true }, function(r)
         vim.schedule(function()
           local msg = vim.trim((r.stderr or "") .. (r.stdout or ""))
-          vim.notify(msg ~= "" and msg or "rig revise done", r.code == 0 and vim.log.levels.INFO or vim.log.levels.ERROR)
+          vim.notify(msg ~= "" and msg or "rig apply done", r.code == 0 and vim.log.levels.INFO or vim.log.levels.ERROR)
         end)
       end)
     end,

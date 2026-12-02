@@ -15,7 +15,7 @@
 --           passes to `rig <verb>`
 --   start   for those same actions: their key in the board's Start menu (n),
 --           with label and note shown beside it
---   skill   true when the verb is a skill name from the config (rig revise), so
+--   skill   true when the verb is a skill name from the config (rig apply), so
 --           the command runs it as a skill and config may define it
 local cli = require("mux.cli")
 local files = require("rig.files")
@@ -199,7 +199,7 @@ end
 
 -- On your own ticket, brings the PR's new pushes into the branch, then has the
 -- agent plan a revision for new comments: respond when teammates left some (it
--- takes yours too), else revise for yours.
+-- takes yours too), else apply for yours.
 local function update_ticket(t, ui)
   if t.plan.status ~= "pr-open" or not t.pr then
     return ui.fail(("%s has no open PR to update (%s)"):format(t.name, t.plan.status and "Status: " .. t.plan.status or "no plan"))
@@ -249,8 +249,8 @@ local function update_ticket(t, ui)
     return ui.skill("respond", got .. "triaging the new comments")
   end
   if (mine and mine > seen) or (theirs and theirs > seen) then
-    if not t.skills.revise then return ui.fail(t.name .. " has no revise skill in the rig config") end
-    return ui.skill("revise", got .. "sending your review to the agent")
+    if not t.skills.apply then return ui.fail(t.name .. " has no apply skill in the rig config") end
+    return ui.skill("apply", got .. "sending your review to the agent")
   end
   if pulled > 0 then return ui.ok((got:gsub("; $", ""))) end
   ui.warn("nothing new on the PR")
@@ -558,9 +558,9 @@ local function park(t, ui)
   ui.ok("parked " .. t.name .. (stop_err and "; on_stop failed: " .. stop_err or ""))
 end
 
-local function revise(t, ui)
-  if not t.skills.revise then return ui.fail(t.name .. " has no revise skill in the rig config") end
-  ui.skill("revise", "sending your review to the agent")
+local function apply(t, ui)
+  if not t.skills.apply then return ui.fail(t.name .. " has no apply skill in the rig config") end
+  ui.skill("apply", "sending your review to the agent")
 end
 
 local function rm(t, ui)
@@ -613,7 +613,7 @@ M.list = {
   { verb = "accept", key = "a", group = "check", run = accept, desc = "accept a failed verify (again to undo)" },
   { verb = "pr", key = "o", group = "pr", run = pr, desc = "open in the browser" },
   { verb = "ready", key = "y", group = "pr", run = ready, desc = "mark ready for review" },
-  { verb = "revise", key = "s", group = "check", run = revise, skill = true, desc = "send my review to the agent" },
+  { verb = "apply", key = "s", group = "check", run = apply, skill = true, desc = "send my review to the agent" },
   -- The Start menu's choices (n on the board): start is the choice's key there.
   { verb = "ticket", start = "t", label = "Ticket", note = "The agent plans it, builds it and opens a draft PR.",
     prompt = "Ticket id or URL, then any notes: ", cli = worktree("ticket"), desc = "start a ticket with the agent" },

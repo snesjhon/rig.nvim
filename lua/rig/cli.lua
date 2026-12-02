@@ -22,7 +22,7 @@ rig mark [name]                  [m] mark the code reviewed
 rig accept [name]                [a] accept a failed verify, so it counts as done (again to undo)
 rig pr [name]                    [o] open the PR in the browser
 rig ready [name]                 [y] mark your draft PR ready for review
-rig revise [name]                [s] send your review to the agent
+rig apply [name]                 [s] send your review to the agent
 rig park [name]                  [x] stop the session and hide it until something changes (again to unpark)
 rig rm [name]                    [d] stop the session and remove the worktree, keeping the branch
 
@@ -67,8 +67,10 @@ local function dispatch(args)
   -- The board's actions (lua/rig/actions.lua): new, ticket, adopt, review, plan, update, rebase, replan, mark, accept, pr, ready, park, rm.
   local action = require("rig.actions").command(cmd)
   if action then return require("rig.actions").cli(action, args) end
-  -- revise and review-plan are always skill names, so a missing one says so.
-  if cmd == "revise" or cmd == "review-plan" or require("rig.config").commands()[cmd] then
+  -- revise is the old name of apply, kept so existing scripts and habits work.
+  if cmd == "revise" then cmd = "apply" end
+  -- apply and review-plan are always skill names, so a missing one says so.
+  if cmd == "apply" or cmd == "review-plan" or require("rig.config").commands()[cmd] then
     return worktree.skill(cmd, args)
   end
   fail(("rig: unknown command %s\n%s"):format(cmd, usage))
