@@ -39,7 +39,7 @@ local function read_plan(dir)
   local stat = vim.uv.fs_stat(file)
   return {
     file = file,
-    status = text:match("\nStatus: ([^\n]*)"),
+    status = files.status(text:match("\nStatus: ([^\n]*)")),
     pr = text:match("\nPR: (https://%S+)"),
     heading = text:match("\n# ([^\n]+)"),
     self_review = text:match("\nSelf%-review: done %(at (%x+)%)"),
@@ -148,8 +148,8 @@ local function turn(t)
     return "agent", building_tests and "building tests" or verifying(t) and "verifying" or s or "working", a.time
   end
   if s == "planning" then return "you", "plan ready", t.plan.time end
-  if s == "revise" then return "agent", "revising plan", t.plan.time end
-  if s == "approved" or s == "review" or (s or ""):match("^building") then
+  if s == "rework" then return "agent", "reworking plan", t.plan.time end
+  if s == "approved" or s == "self-review" or (s or ""):match("^building") then
     -- Claude stops on its own only between stages, so a stop here needs a look.
     return "you", (t.running and "stopped: " or "session down: ") .. s, a and a.time or t.plan.time
   end
@@ -253,8 +253,8 @@ local function ticket_steps(item)
   local function add(step) table.insert(steps, step) end
   if s == "planning" then
     add({ name = "plan", state = "you", note = "ready to approve" })
-  elseif s == "revise" then
-    add({ name = "plan", state = "agent", note = "revising" })
+  elseif s == "rework" then
+    add({ name = "plan", state = "agent", note = "reworking" })
   elseif s == "" then
     add({ name = "plan", state = item.agent == "working" and "agent" or "todo", note = "none yet" })
   else
@@ -262,12 +262,12 @@ local function ticket_steps(item)
   end
   if s == "approved" or s:match("^building") then
     add({ name = "build", state = "agent", note = s == "approved" and "starting" or (s:gsub("^building ?", "")) })
-  elseif s == "review" or s == "pr-open" or item.pr then
+  elseif s == "self-review" or s == "pr-open" or item.pr then
     add({ name = "build", state = "done" })
   else
     add({ name = "build", state = "todo", note = "after the plan is approved" })
   end
-  if s == "review" then
+  if s == "self-review" then
     add({ name = "self", state = "agent", note = "running" })
   else
     add(piece("self", head, plan.self_review, "runs after the build"))
@@ -358,7 +358,7 @@ local function next_action(item)
     n = { key = "⏎", label = "answer Claude", why = "Claude is waiting on you" .. (item.agent_info and item.agent_info.message and ": " .. item.agent_info.message or ".") }
   elseif not n and (bare:match("^stopped: ") or bare:match("^session down: ")) then
     local s = item.stage or ""
-    n = { key = "⏎", label = "see why it stopped", step = s == "review" and "self" or "build", why = "The agent stopped partway through. Jump in to see why." }
+    n = { key = "⏎", label = "see why it stopped", step = s == "self-review" and "self" or "build", why = "The agent stopped partway through. Jump in to see why." }
   elseif not n and bare:match("^plan stopped") then
     n = { key = "p", label = "restart the review plan", step = "plan", why = "The review plan stopped partway. p restarts it." }
   end

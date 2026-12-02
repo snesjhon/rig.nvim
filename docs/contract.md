@@ -33,10 +33,10 @@ Comments: <ISO time, UTC, of the newest PR review or comment a revision has read
 | Status | Board step | Whose turn |
 |---|---|---|
 | `planning` | plan | yours: the plan is ready to approve |
-| `revise` | plan | the agent's: it is changing the plan |
+| `rework` | plan | the agent's: it is reworking the plan from your answers |
 | `approved` | build | the agent's |
 | `building` (any text after it, like `building 2/3`) | build | the agent's |
-| `review` | self | the agent's |
+| `self-review` | self | the agent's: it is reviewing its own code |
 | `pr-open` | push to ready | yours: review code (or test, once the kit covers HEAD), then build tests when the repo has a test skill, then mark the draft ready (`y`); after that, yours again on new teammate comments |
 
 `PR` is the pull request's URL, once there is one. `Self-review` names the commit the agent's own code review last covered; the skill writes it when the review and its fixes are committed. Each round of changes on an open PR (apply, respond, rebase, merge) gets its own file, `rounds/NN-<kind>.md`, so `plan.md` only shows the work as it stands now. The plan links every round in a list, and Status stays in the plan:
@@ -66,9 +66,9 @@ The board shows a ticket's steps as a row of glyphs: `●` done, `◐` the agent
 
 | Step | Done when | Otherwise |
 |---|---|---|
-| plan | Status is past `planning` and `revise` | ready to approve (`p`), or revising |
+| plan | Status is past `planning` and `rework` | ready to approve (`p`), or reworking |
 | build | Status is past `building` | the text after `building`, such as `phase 2/3` |
-| self | `Self-review` covers HEAD | `running` while Status is `review` |
+| self | `Self-review` covers HEAD | `running` while Status is `self-review` |
 | push | the branch has no commits the PR lacks | push them (`git push`) |
 | you | your mark (`m`) covers HEAD | `r` reviews, `m` marks |
 | tests | `test.md` is ready at HEAD | `t` builds them |
