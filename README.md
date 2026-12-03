@@ -93,7 +93,7 @@ On the board and the detail page, ⏎ jumps to the session, the item's key does 
 ```
 New worktrees. On the board, n opens a menu of these: t ticket, r review, a adopt, w new.
 rig ticket <id|URL> [-n name | -b branch] [--on <PR URL>] [notes...]
-rig review <PR URL> [-n name]     open the code review of a teammate's PR, making its worktree first
+rig review <PR URL> [-n name]     make the worktree for a teammate's PR (r opens its review)
 rig adopt <PR URL> [-n name] [notes...]
 rig new <branch> [base]           worktree and session, no agent
 

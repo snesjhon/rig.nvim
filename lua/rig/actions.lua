@@ -572,13 +572,11 @@ end
 local cli_ui
 
 -- `rig review [name]` opens the code review; `rig review <PR URL> [-n name]`
--- first finds that PR's worktree, or makes it.
+-- only finds or makes that PR's worktree, so the review opens when you ask (r).
 local function review_cli(args)
   if args[1] and args[1]:match("^https://") then
-    local name = require("rig.worktree").review(args)
-    -- Without a terminal (the board's v, :Rig) it only makes the worktree.
-    if vim.uv.guess_handle(1) ~= "tty" then return end
-    args = { name }
+    require("rig.worktree").review(args)
+    return
   end
   local t = M.target(args[1])
   review(t, cli_ui(t))

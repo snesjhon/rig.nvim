@@ -1087,8 +1087,7 @@ end
 
 -- Runs rig with `args` in the background and shows what it says. Until it
 -- ends, opts.item's row (or the title, without one) shows a spinner and
--- opts.label. opts.cwd is the folder to run in, and opts.on_done runs once it
--- succeeds.
+-- opts.label. opts.cwd is the folder to run in.
 local function rig(dash, args, opts)
   opts = opts or {}
   local done = dash.busy(opts.item and opts.item.id, opts.label or "rig " .. args[1])
@@ -1098,7 +1097,6 @@ local function rig(dash, args, opts)
       local msg = vim.trim((r.stderr or "") .. (r.stdout or ""))
       vim.notify(msg ~= "" and msg or "rig " .. args[1] .. " done", r.code == 0 and vim.log.levels.INFO or vim.log.levels.ERROR)
       dash.refresh()
-      if r.code == 0 and opts.on_done then opts.on_done() end
     end)
   end)
 end
@@ -1160,7 +1158,6 @@ end
 
 -- An action that makes a worktree: asks for its argument, then runs it in the
 -- background from the selected worktree's repo, so the new one goes there too.
--- rig review with a PR URL then opens the code review, as from a terminal.
 local function start(action)
   return function(item, dash)
     vim.ui.input({ prompt = action.prompt }, function(text)
@@ -1170,13 +1167,6 @@ local function start(action)
       rig(dash, { action.verb, unpack(args) }, {
         cwd = cwd,
         label = "rig " .. action.verb .. " " .. text,
-        on_done = action.verb == "review" and function()
-          local name = require("rig.worktree").reviewing(args[1])
-          if name then
-            local t = actions.target(name)
-            actions.command("review").run(t, board_ui(t, dash))
-          end
-        end or nil,
       })
     end)
   end

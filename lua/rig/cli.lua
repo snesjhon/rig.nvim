@@ -8,7 +8,7 @@ rig ticket <id or URL> [-n name | -b branch] [--on <PR URL>] [instructions...]
                                  --on builds on that PR and targets its base branch
 rig adopt <PR URL> [-n name] [instructions...]
                                  create a worktree for one of your open PRs and run the adopt skill
-rig review <PR URL> [-n name]    open the code review of someone else's PR, making its worktree first
+rig review <PR URL> [-n name]    make the worktree for someone else's PR (r opens its review)
 
 On a worktree, by default the git worktree this shell is in (board key in brackets):
 rig plan [name]                  [p] open the plan, or the review plan when reviewing
