@@ -22,6 +22,22 @@ local function ticket_file(dir, name) return files.path(dir, name) end
 
 local function warn(msg) vim.notify(msg, vim.log.levels.WARN) end
 
+-- Runs fn now, or after the one already running returns. Waiting on a
+-- process (such as files.write's git) runs other callbacks, so an update that
+-- lands during that wait would otherwise run inside it, and a steady stream
+-- of updates nests until Lua runs out of stack.
+local queue, draining = {}, false
+local function serial(fn)
+  table.insert(queue, fn)
+  if draining then return end
+  draining = true
+  while #queue > 0 do
+    local ok, err = pcall(table.remove(queue, 1))
+    if not ok then warn("rig dash: " .. tostring(err)) end
+  end
+  draining = false
+end
+
 local function read(file)
   local f = io.open(file)
   if not f then return nil end
@@ -80,7 +96,7 @@ local function pr_info(url, dir, landed)
   local host = url:match("^https://([^/]+)/")
   local function fetch(me)
     vim.system({ "gh", "pr", "view", url, "--json", "number,title,author,state,headRefOid,headRefName,isDraft,reviewDecision,reviews,comments" }, { text = true }, function(r)
-      vim.schedule(function()
+      vim.schedule(function() serial(function()
         local info = { at = os.time() }
         local ok, pr = pcall(vim.json.decode, r.code == 0 and r.stdout or "")
         ok = ok and type(pr) == "table"
@@ -109,7 +125,7 @@ local function pr_info(url, dir, landed)
         end
         prs[url] = info
         landed()
-      end)
+      end) end)
     end)
   end
   if logins[host] then
@@ -647,7 +663,7 @@ function update(name)
     vim.system(vim.list_extend({ "git", "-C", dir }, cmd), { text = true }, function(r)
       git[key] = r.stdout or ""
       left = left - 1
-      if left == 0 then vim.schedule(finish) end
+      if left == 0 then vim.schedule(function() serial(finish) end) end
     end)
   end
   run("log", { "log", "-1", "--format=%H %ct %P" })
@@ -1265,7 +1281,7 @@ function M.open(opts)
       stop = runs.stop,
     },
   })
-  vim.uv.new_timer():start(3000, 3000, vim.schedule_wrap(poll_runs))
+  vim.uv.new_timer():start(3000, 3000, vim.schedule_wrap(function() serial(poll_runs) end))
 end
 
 return M
