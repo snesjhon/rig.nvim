@@ -8,6 +8,7 @@ local claude = require("rig.dash.claude")
 local actions = require("rig.actions")
 local ago = require("rig.dash").ago
 local runs = require("rig.runs")
+local watch = require("rig.watch")
 local M = {}
 
 -- The board's sections, each with its step columns, in pipeline order.
@@ -62,10 +63,10 @@ end
 -- decision, and the newest review or comment by someone other than you. The
 -- last good fetch is saved in .rig/pr.json and read when the board opens, so
 -- the first draw puts the worktree where it was instead of moving it once
--- GitHub answers.
+-- GitHub answers. landed() runs when a fetch comes back.
 local prs, logins = {}, {}
 
-local function pr_info(url, dir, dash)
+local function pr_info(url, dir, landed)
   local cached = prs[url]
   if not cached then
     local ok, saved = pcall(vim.json.decode, read(ticket_file(dir, "pr.json")) or "")
@@ -107,7 +108,7 @@ local function pr_info(url, dir, dash)
           info = vim.tbl_extend("force", cached or {}, info)
         end
         prs[url] = info
-        dash.refresh()
+        landed()
       end)
     end)
   end
@@ -407,151 +408,307 @@ local function mtime(file)
 end
 
 -- How many commits `at` is behind `head` on the branch's own line (a merge
--- of the base counts once) in worktree `dir`, or nil when git
--- can't say (such as a commit it doesn't have). Kept, since neither commit changes.
+-- of the base counts once) in worktree `dir`, or nil when git can't say (such
+-- as a commit it doesn't have) or hasn't answered yet, in which case landed()
+-- runs once it has. Kept, since neither commit changes.
 local distances = {}
-local function behind(dir, at, head)
+local function behind(dir, at, head, landed)
   if not (at and head) then return nil end
   local key = dir .. " " .. at .. " " .. head
   if distances[key] == nil then
-    local r = vim.system({ "git", "-C", dir, "rev-list", "--first-parent", "--count", at .. ".." .. head }, { text = true }):wait()
-    distances[key] = r.code == 0 and tonumber(vim.trim(r.stdout)) or false
+    distances[key] = "asked"
+    vim.system({ "git", "-C", dir, "rev-list", "--first-parent", "--count", at .. ".." .. head }, { text = true }, function(r)
+      distances[key] = r.code == 0 and tonumber(vim.trim(r.stdout)) or false
+      vim.schedule(landed)
+    end)
   end
-  return distances[key] or nil
+  return type(distances[key]) == "number" and distances[key] or nil
 end
 
-local function items(dash)
-  local list = {}
-  -- Every worktree's git runs at once, so a refresh waits for the slowest
-  -- one instead of all of them in turn.
-  local ok_cfg, sessions = pcall(require("rig.config").sessions)
-  if not ok_cfg then
-    warn(sessions)
-    return list
-  end
+-- The board item for worktree `name` from what git said: log (the newest
+-- commit, its time and parents), unpushed and branch. landed() runs when an
+-- answer it asked for in the background comes back.
+local function build(name, def, dir, git, landed)
   -- The session this board runs in, or else the worktree nvim was opened in,
   -- so it can sit at the top.
   local here = cli.current() or vim.v.servername
   local cwd = vim.fs.normalize(vim.fn.getcwd())
-  local jobs = {}
+  local plan = read_plan(dir)
+  local running = cli.alive(cli.sock(name))
+  -- A state file outlives a session that was killed, so only a running one counts.
+  local agent = running and claude.state(dir) or nil
+  local log = git.log
+  local head, commit_time, parents = log:match("^(%x+) (%d+) ?([^\n]*)")
+  local branch = vim.trim(git.branch)
+  local ok, rv = pcall(vim.json.decode, read(ticket_file(dir, "review.json")) or "")
+  rv = ok and type(rv) == "table" and rv or nil
+  local t = {
+    plan = plan,
+    agent = agent,
+    running = running,
+    head = head,
+    commit_time = tonumber(commit_time),
+    -- Commits on the branch that its PR doesn't have yet, and whether
+    -- HEAD is a merge (rig rebase on a PR out of draft makes one).
+    unpushed = tonumber(vim.trim(git.unpushed)) or 0,
+    merge = (parents or ""):find(" ") ~= nil,
+    reviewed = vim.trim(read(ticket_file(dir, "reviewed")) or ""),
+    reviewed_time = mtime(ticket_file(dir, "reviewed")),
+    created = rv and mtime(ticket_file(dir, "review.json")),
+    review_plan = rv and read_review_plan(dir),
+    verify = actions.verify(dir),
+  }
+  -- A review's kit is in review_plan, which also reads older review.md files.
+  if not rv then t.tests = actions.tests(dir) end
+  t.skills = def.skills
+  local url = rv and rv.url or (plan.status == "pr-open" and plan.pr)
+  t.pr = url and pr_info(url, dir, landed) or nil
+  -- The PR title is kept in .rig so it shows at once, and saved again only
+  -- when GitHub reports a new one. Before there is a PR, the plan's heading
+  -- says what the ticket is.
+  local saved = vim.trim(read(ticket_file(dir, "title")) or "")
+  if saved == "" then saved = rv and rv.title or "" end
+  local fresh = t.pr and t.pr.title
+  -- review.json is left alone, since its time is when the review started.
+  if fresh and fresh ~= saved then
+    files.write(dir, "title", fresh .. "\n")
+    saved = fresh
+  end
+  local title = saved ~= "" and saved or plan.heading
+  local whose, reason, since
+  if rv then
+    whose, reason, since = review_turn(t)
+  else
+    whose, reason, since = turn(t)
+  end
+  local sig = signature(t)
+  local parked = still_parked(dir, sig)
+  if parked and whose == "you" then whose, reason = nil, "parked: " .. reason end
+  local item = {
+    id = name,
+    name = name,
+    dir = dir,
+    parent = def.parent,
+    skills = def.skills,
+    on_stop = def.on_stop,
+    running = running,
+    agent = agent and agent.state,
+    agent_info = agent,
+    plan = plan,
+    stage = plan.status,
+    pr = rv and rv.url or plan.pr,
+    pr_info = t.pr,
+    title = title,
+    review = rv,
+    branch = branch,
+    head = head,
+    commit_time = t.commit_time,
+    unpushed = t.unpushed,
+    merge = t.merge,
+    reviewed = t.reviewed,
+    review_plan = t.review_plan,
+    verify = t.verify,
+    tests = t.tests,
+    turn = whose,
+    reason = reason,
+    since = since,
+    signature = sig,
+    parked = parked,
+    current = vim.fs.normalize(here) == vim.fs.normalize(cli.sock(name))
+      or cwd == vim.fs.normalize(dir) or vim.startswith(cwd, vim.fs.normalize(dir) .. "/"),
+  }
+  if rv then
+    item.group, item.steps = "review", review_steps(item)
+  elseif plan.file or agent then
+    item.group, item.steps = "ticket", ticket_steps(item)
+  else
+    item.group = "other"
+  end
+  item.next = next_action(item)
+  item.repo, item.fetched, item.reviewed_time = def.parent, t.pr and t.pr.at, t.reviewed_time
+  if item.group == "other" then
+    item.next.text = "plain worktree, " .. (running and "no plan or PR" or "session stopped")
+  end
+  for _, s in ipairs(item.steps or {}) do
+    if s.at and (s.state == "old" or s.state == "you") then s.behind = behind(dir, s.at, rv and t.pr and t.pr.head or head, landed) end
+  end
+  item.runs_def = def.runs
+  item.runs = runs.states(name, dir, def.runs or {}, running)
+  return item
+end
+
+-- What the board knows between updates: the dash, the worktree sessions by
+-- name, their items, and the names whose update runs, set to "again" when
+-- asked for while it runs.
+local live = { sessions = {}, items = {}, updating = {} }
+
+-- The .rig files the board reads. Others, like a gateway's log or the files
+-- the board writes itself, change often and say nothing new.
+local watched_files = {
+  ["plan.md"] = true, ["review.json"] = true, ["review.md"] = true, ["reviewed"] = true,
+  ["test.md"] = true, ["walkthrough.json"] = true, ["verify.md"] = true,
+  ["verify-accepted"] = true, ["parked"] = true,
+}
+
+local update
+
+local function show()
+  if live.dash then live.dash.show() end
+end
+
+-- Updates worktree `name` once its files stop changing.
+local poke = watch.settle(200, function(name) update(name) end)
+
+-- The watches of each worktree (its .rig folder and git log) and each repo
+-- (its remote refs, which a push from anywhere in the repo changes).
+local watches, repos = {}, {}
+
+local function unwatch(name)
+  for _, stop in pairs(watches[name] or {}) do
+    stop()
+  end
+  watches[name] = nil
+end
+
+-- Starts the watches worktree `name` is missing, such as a .rig folder made
+-- since the last update.
+local function ensure_watches(name, dir)
+  local w = watches[name] or {}
+  watches[name] = w
+  if not w.rig then
+    w.rig = watch.folder(files.dir(dir), function(file)
+      if watched_files[file] then poke(name) end
+    end)
+  end
+  if w.git and w.common then return end
+  local gitdir, common = watch.git_dirs(dir)
+  if not gitdir then return end
+  -- logs/HEAD changes on every commit, rebase, reset, and checkout.
+  w.git = w.git or watch.folder(vim.fs.joinpath(gitdir, "logs"), function(file)
+    if file == "HEAD" then poke(name) end
+  end)
+  w.common = common
+  local repo = repos[common]
+  if not repo then
+    repo = { names = {} }
+    repos[common] = repo
+    repo.stop = watch.folder(vim.fs.joinpath(common, "logs", "refs", "remotes"), function()
+      for n in pairs(repo.names) do
+        poke(n)
+      end
+    end, { recursive = true })
+  end
+  repo.names[name] = true
+end
+
+-- Watches shared by every worktree: Claude's state files, named after the
+-- worktree's folder, and mux's sockets, named after the session.
+local function watch_shared()
+  watch.folder(claude.dir(), function(file)
+    for name, def in pairs(live.sessions) do
+      if vim.fs.basename(claude.file(vim.fn.expand(def.path))) == file then poke(name) end
+    end
+  end)
+  watch.folder(cli.dir(), function(file)
+    local name = file:match("^(.+)%.sock$")
+    if name and live.sessions[name] then poke(name) end
+  end)
+end
+
+-- Reads worktree `name` again: its git in the background, then its files.
+-- Shows the board when done, or, while the first update of every worktree
+-- runs, once all of them are, so the selection starts on the current one.
+function update(name)
+  if live.updating[name] then
+    live.updating[name] = "again"
+    return
+  end
+  local def = live.sessions[name]
+  if not def then return end
+  live.updating[name] = true
+  local dir = vim.fn.expand(def.path)
+  local git, left = {}, 3
+  local function finish()
+    local again = live.updating[name] == "again"
+    live.updating[name] = nil
+    if live.sessions[name] == def then
+      local ok, item = pcall(build, name, def, dir, git, function() update(name) end)
+      if ok then live.items[name] = item else warn("rig dash: " .. tostring(item)) end
+      ensure_watches(name, dir)
+    end
+    if live.first then
+      live.first[name] = nil
+      if next(live.first) == nil then live.first = nil end
+    end
+    if not live.first then show() end
+    if again then update(name) end
+  end
+  local function run(key, cmd)
+    vim.system(vim.list_extend({ "git", "-C", dir }, cmd), { text = true }, function(r)
+      git[key] = r.stdout or ""
+      left = left - 1
+      if left == 0 then vim.schedule(finish) end
+    end)
+  end
+  run("log", { "log", "-1", "--format=%H %ct %P" })
+  run("unpushed", { "rev-list", "--count", "@{upstream}..HEAD" })
+  run("branch", { "symbolic-ref", "--short", "-q", "HEAD" })
+end
+
+-- Reads the config again, drops worktrees that went away, and updates every
+-- worktree in the background.
+local function update_all(dash)
+  local first = not live.dash
+  live.dash = dash
+  local ok, sessions = pcall(require("rig.config").sessions)
+  if not ok then return warn(sessions) end
+  local now = {}
   for name, def in pairs(sessions) do
-    if def.parent then
-      local dir = vim.fn.expand(def.path)
-      jobs[name] = {
-        log = vim.system({ "git", "-C", dir, "log", "-1", "--format=%H %ct %P" }, { text = true }),
-        unpushed = vim.system({ "git", "-C", dir, "rev-list", "--count", "@{upstream}..HEAD" }, { text = true }),
-        branch = vim.system({ "git", "-C", dir, "symbolic-ref", "--short", "-q", "HEAD" }, { text = true }),
-      }
+    if def.parent then now[name] = def end
+  end
+  local gone = false
+  for name in pairs(live.sessions) do
+    if not now[name] then
+      live.items[name], gone = nil, true
+      unwatch(name)
+      for _, repo in pairs(repos) do
+        repo.names[name] = nil
+      end
     end
   end
-  for name, def in pairs(sessions) do
-    if jobs[name] then
-      local dir = vim.fn.expand(def.path)
-      local plan = read_plan(dir)
-      local running = cli.alive(cli.sock(name))
-      -- A state file outlives a session that was killed, so only a running one counts.
-      local agent = running and claude.state(dir) or nil
-      local log = jobs[name].log:wait().stdout or ""
-      local head, commit_time, parents = log:match("^(%x+) (%d+) ?([^\n]*)")
-      local branch = vim.trim(jobs[name].branch:wait().stdout or "")
-      local ok, rv = pcall(vim.json.decode, read(ticket_file(dir, "review.json")) or "")
-      rv = ok and type(rv) == "table" and rv or nil
-      local t = {
-        plan = plan,
-        agent = agent,
-        running = running,
-        head = head,
-        commit_time = tonumber(commit_time),
-        -- Commits on the branch that its PR doesn't have yet, and whether
-        -- HEAD is a merge (rig rebase on a PR out of draft makes one).
-        unpushed = tonumber(vim.trim(jobs[name].unpushed:wait().stdout or "")) or 0,
-        merge = (parents or ""):find(" ") ~= nil,
-        reviewed = vim.trim(read(ticket_file(dir, "reviewed")) or ""),
-        reviewed_time = mtime(ticket_file(dir, "reviewed")),
-        created = rv and mtime(ticket_file(dir, "review.json")),
-        review_plan = rv and read_review_plan(dir),
-        verify = actions.verify(dir),
-      }
-      -- A review's kit is in review_plan, which also reads older review.md files.
-      if not rv then t.tests = actions.tests(dir) end
-      t.skills = def.skills
-      local url = rv and rv.url or (plan.status == "pr-open" and plan.pr)
-      t.pr = url and pr_info(url, dir, dash) or nil
-      -- The PR title is kept in .rig so it shows at once, and saved again only
-      -- when GitHub reports a new one. Before there is a PR, the plan's heading
-      -- says what the ticket is.
-      local saved = vim.trim(read(ticket_file(dir, "title")) or "")
-      if saved == "" then saved = rv and rv.title or "" end
-      local fresh = t.pr and t.pr.title
-      -- review.json is left alone, since its time is when the review started.
-      if fresh and fresh ~= saved then
-        files.write(dir, "title", fresh .. "\n")
-        saved = fresh
-      end
-      local title = saved ~= "" and saved or plan.heading
-      local whose, reason, since
-      if rv then
-        whose, reason, since = review_turn(t)
-      else
-        whose, reason, since = turn(t)
-      end
-      local sig = signature(t)
-      local parked = still_parked(dir, sig)
-      if parked and whose == "you" then whose, reason = nil, "parked: " .. reason end
-      local item = {
-        id = name,
-        name = name,
-        dir = dir,
-        parent = def.parent,
-        skills = def.skills,
-        on_stop = def.on_stop,
-        running = running,
-        agent = agent and agent.state,
-        agent_info = agent,
-        plan = plan,
-        stage = plan.status,
-        pr = rv and rv.url or plan.pr,
-        pr_info = t.pr,
-        title = title,
-        review = rv,
-        branch = branch,
-        head = head,
-        commit_time = t.commit_time,
-        unpushed = t.unpushed,
-        merge = t.merge,
-        reviewed = t.reviewed,
-        review_plan = t.review_plan,
-        verify = t.verify,
-        tests = t.tests,
-        turn = whose,
-        reason = reason,
-        since = since,
-        signature = sig,
-        parked = parked,
-        current = vim.fs.normalize(here) == vim.fs.normalize(cli.sock(name))
-          or cwd == vim.fs.normalize(dir) or vim.startswith(cwd, vim.fs.normalize(dir) .. "/"),
-      }
-      if rv then
-        item.group, item.steps = "review", review_steps(item)
-      elseif plan.file or agent then
-        item.group, item.steps = "ticket", ticket_steps(item)
-      else
-        item.group = "other"
-      end
-      item.next = next_action(item)
-      item.repo, item.fetched, item.reviewed_time = def.parent, t.pr and t.pr.at, t.reviewed_time
-      if item.group == "other" then
-        item.next.text = "plain worktree, " .. (running and "no plan or PR" or "session stopped")
-      end
-      for _, s in ipairs(item.steps or {}) do
-        if s.at and (s.state == "old" or s.state == "you") then s.behind = behind(dir, s.at, rv and t.pr and t.pr.head or head) end
-      end
-      item.runs_def = def.runs
-      item.runs = runs.states(name, dir, def.runs or {}, running)
-      table.insert(list, item)
-    end
+  live.sessions = now
+  if first then
+    watch_shared()
+    live.first = vim.tbl_map(function() return true end, now)
+    if next(live.first) == nil then live.first = nil end
+  end
+  if gone then show() end
+  for name in pairs(now) do
+    update(name)
+  end
+end
+
+-- The items as the last updates left them.
+local function items()
+  local list = {}
+  for _, item in pairs(live.items) do
+    table.insert(list, item)
   end
   return list
+end
+
+-- A run's state lives in its session and its status command, which no file
+-- shows, so worktrees with runs and a running session are read again on a
+-- short timer.
+local function poll_runs()
+  local changed = false
+  for name, item in pairs(live.items) do
+    if item.running and item.runs_def and #item.runs_def > 0 then
+      local now = runs.states(name, item.dir, item.runs_def, true)
+      if not vim.deep_equal(now, item.runs) then item.runs, changed = now, true end
+    end
+  end
+  if changed then show() end
 end
 
 -- Branch, distance from the default branch, changes, and the newest commits
@@ -1098,13 +1255,17 @@ function M.open(opts)
   if vim.g.rig_dash == 1 then vim.o.showtabline = 0 end
   local all = vim.list_extend(vim.list_extend({}, keys), skill_keys())
   require("rig.dash").open({
-    groups = groups, items = items, details = details, keys = all,
+    groups = groups, items = items, update = update_all, details = details, keys = all,
+    -- Watches bring changes in, so the full update only catches what they
+    -- miss, such as a new worktree, and keeps ages current.
+    interval = 60000,
     runs = {
       keys = run_keys(),
       open = function(item, name) runs.open(item, name, float) end,
       stop = runs.stop,
     },
   })
+  vim.uv.new_timer():start(3000, 3000, vim.schedule_wrap(poll_runs))
 end
 
 return M
