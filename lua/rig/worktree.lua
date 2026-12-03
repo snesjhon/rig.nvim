@@ -510,7 +510,9 @@ function M.dash(args)
   end
   local open = ("+lua require('rig.board').open({ float = %s })"):format(tostring(float))
   local rtp = ("lua vim.opt.rtp:prepend(%q); vim.opt.rtp:prepend(%q)"):format(paths.root(), paths.mux())
-  cli.exec({ vim.v.progpath, "--cmd", rtp, "--cmd", "let g:rig_dash = 1", open })
+  -- The dash keeps no history, and skipping ShaDa means one less writer that
+  -- can leave a temp file behind when it's killed while exiting.
+  cli.exec({ vim.v.progpath, "-i", "NONE", "--cmd", rtp, "--cmd", "let g:rig_dash = 1", open })
 end
 
 -- The worktree sessions, for tab completion.
