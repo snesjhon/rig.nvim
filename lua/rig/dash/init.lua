@@ -1,9 +1,7 @@
--- A dashboard for overseeing agents. Three full-window pages show the same
+-- A dashboard for overseeing agents. Two full-window pages show the same
 -- items, each with a top bar and a key bar:
 --   board    one table of every item, a row each with its pipeline steps as
 --            glyphs, what waits on you, and its age
---   runs     a row per item that has runs (a build, a server), with how each
---            run stands, and keys to start, stop, and show them
 --   detail   the selected item on its own page, which the caller draws
 -- The caller says what the items are and what each key does (see M.open), so
 -- the dashboard works with any setup.
@@ -457,10 +455,8 @@ local function board(items, groups, sel, W)
   return lines, pos, order, selrows
 end
 
--- The top bar's page names, the current one bold; Tab moves between them.
-local function tabs(current)
-  local function tab(name) return { name, name == current and "RigDashBold" or "RigDashDim" } end
-  return { { " " }, { "rig", "RigDashBrand" }, { "   " }, tab("Board"), { "  " }, tab("Runs"), { " ⇥", "RigDashDim" }, { "    " } }
+local function brand()
+  return { { " " }, { "rig", "RigDashBrand" }, { "    " } }
 end
 
 -- The board's top bar: what waits on whom, the repos, and when GitHub last answered.
@@ -478,7 +474,7 @@ local function board_top(items, W)
   table.sort(repos)
   local right = table.concat(repos, " ")
   if fetched then right = right .. (right ~= "" and " · " or "") .. "fetched " .. M.ago(fetched) .. (M.ago(fetched) == "now" and "" or " ago") end
-  local left = vim.list_extend(tabs("Board"), {
+  local left = vim.list_extend(brand(), {
     { M.glyphs.you[1] .. " " .. n.you .. " your turn", "RigDashYouBold" }, { "   " },
     { M.glyphs.agent[1] .. " " .. n.agent .. " agent working", "RigDashAgeBold" }, { "   " },
     { M.glyphs.todo[1] .. " " .. n.none .. " idle", "RigDashDim" },
@@ -486,92 +482,6 @@ local function board_top(items, W)
   -- In a narrow window the counts matter more than the repos.
   if chunks_width(left) + width(right) + 2 > W then right = "" end
   return { spread(left, { { right .. " ", "RigDashDim" } }, W) }
-end
-
--- The run named `name` among `item`'s runs.
-local function run_of(item, name)
-  for _, r in ipairs(item and item.runs or {}) do
-    if r.name == name then return r end
-  end
-end
-
--- The runs page: a row per item that has runs, in the board's order, and a
--- column per run, with the selected item's run `col` marked. Returns its
--- lines, the ids in row order, the item on each row, the columns, and the
--- selected row.
-local function runs_page(items, groups, sel, col, W)
-  local by_id = {}
-  for _, item in ipairs(items) do
-    by_id[item.id] = item
-  end
-  local list, columns, seen = {}, {}, {}
-  for _, id in ipairs(select(3, board(items, groups, sel, W))) do
-    local item = by_id[id]
-    if item and item.runs and #item.runs > 0 then
-      table.insert(list, item)
-      for _, r in ipairs(item.runs) do
-        if not seen[r.name] then
-          seen[r.name] = true
-          table.insert(columns, r.name)
-        end
-      end
-    end
-  end
-  if #list == 0 then return { "", { { "  No worktree has runs. Add runs to its repo in the rig config.", "RigDashDim" } } }, {}, {}, {}, nil end
-
-  local namew, colw = width("worktree"), {}
-  for _, item in ipairs(list) do
-    namew = math.max(namew, width(item.name))
-  end
-  namew = math.min(namew, 30)
-  for _, c in ipairs(columns) do
-    colw[c] = width(c)
-    for _, item in ipairs(list) do
-      colw[c] = math.max(colw[c], width((run_of(item, c) or {}).text or "") + 2)
-    end
-    colw[c] = math.min(colw[c], 28)
-  end
-  local head = { { "  " .. pad("worktree", namew), "RigDashSection" } }
-  for _, c in ipairs(columns) do
-    table.insert(head, { "  " .. pad(c, colw[c]), "RigDashSection" })
-  end
-  local lines, order, rows, selrow = { "", head }, {}, {}, nil
-  for _, item in ipairs(list) do
-    local line = { { "  " }, { fit(item.name, namew), "RigDashBold" } }
-    for _, c in ipairs(columns) do
-      local r = run_of(item, c)
-      table.insert(line, { "  " })
-      if not r then
-        table.insert(line, { pad("", colw[c]) })
-      elseif item.id == sel and c == col then
-        table.insert(line, { " " .. vim.trim(fit(r.text, colw[c] - 2)) .. " ", "RigDashKey" })
-        table.insert(line, { string.rep(" ", colw[c] - width(vim.trim(fit(r.text, colw[c] - 2))) - 2) })
-      else
-        table.insert(line, { fit(r.text, colw[c]), r.hl or "Normal" })
-      end
-    end
-    table.insert(lines, line)
-    table.insert(order, item.id)
-    rows[#lines] = item.id
-    if item.id == sel then selrow = #lines end
-  end
-  return lines, order, rows, columns, selrow
-end
-
--- The runs page's top bar: how many runs are going and how many failed.
-local function runs_top(items, W)
-  local going, failed = 0, 0
-  for _, item in ipairs(items) do
-    for _, r in ipairs(item.runs or {}) do
-      if r.state == "running" then going = going + 1 end
-      if r.state == "failed" then failed = failed + 1 end
-    end
-  end
-  local left = vim.list_extend(tabs("Runs"), {
-    { M.glyphs.agent[1] .. " " .. going .. " running", "RigDashAgeBold" }, { "   " },
-    { M.glyphs.fail[1] .. " " .. failed .. " failed", failed > 0 and "RigDashBad" or "RigDashDim" },
-  })
-  return { spread(left, { { "h l pick a run ", "RigDashDim" } }, W) }
 end
 
 -- Opens the dashboard in its own tab. opts:
@@ -590,9 +500,6 @@ end
 --                           that is behind HEAD
 --              next         { text, key, why }: what waits on you, the key
 --                           that does it, and a sentence on why
---              runs         list of { name, text, hl, state } for the runs page:
---                           each run's name, how it stands, and state "running",
---                           "failed", or anything else
 --              title        the PR's title, shown beside the name
 --              since        when it got there, in seconds since the epoch
 --              repo         the repo it belongs to, named in the top bar
@@ -611,13 +518,6 @@ end
 --            busy(id, label), which shows a spinner and `label` on item `id`
 --            (or only in the key bar when id is nil) until the function it
 --            returns is called. label names it in the key bar
---   runs     the runs page's keys: { keys, open, stop }, where keys is a list
---            of { lhs, function(item, dash), desc = "...", run = name } that
---            start the run `name`,
---            and open and stop are function(item, run name, dash), for Enter
---            and x on the selected run. On the runs page only these keys work,
---            so a board key such as one that removes a worktree can't fire there
---   view     "board" (default) or "runs"
 --   update   function(dash) that asks for fresh data in the background and
 --            calls dash.show() as it arrives, so items only reads what it left
 --   interval ms between refreshes (default 3000)
@@ -626,9 +526,7 @@ function M.open(opts)
   local interval = opts.interval or 3000
   local keys = opts.keys or {}
   local groups = opts.groups or { { id = "all", title = "ALL" } }
-  local view = opts.view or "board"
-  local runs = opts.runs or {}
-  local run_keys = runs.keys or {}
+  local view = "board"
 
   set_highlights()
 
@@ -686,10 +584,6 @@ function M.open(opts)
   panel("foot", false)
 
   local items, sel, closed = {}, nil, false
-  -- The run picked on the runs page, by name, and the page's columns.
-  local col, columns = nil, {}
-  -- The list Detail was opened from, which Esc goes back to.
-  local back = "board"
   -- The detail page of each item, as its details function last gave it.
   local pages, asked = {}, nil
   -- Running actions, label by key, with the item they are for.
@@ -708,12 +602,6 @@ function M.open(opts)
 
   local function key_of(lhs)
     for _, k in ipairs(keys) do
-      if k[1] == lhs then return k end
-    end
-  end
-
-  local function run_key(lhs)
-    for _, k in ipairs(run_keys) do
       if k[1] == lhs then return k end
     end
   end
@@ -778,29 +666,15 @@ function M.open(opts)
   end
 
   -- What the bar shows on the board: the selected item's keys and details on
-  -- the left, starting something and the full list on the right. Tab between
-  -- the board and runs shows in the top bar.
+  -- the left, starting something and the full list on the right.
   local function list_keys(item)
     return vim.list_extend(now_keys(item), { { "<Space>", "details", own = true } }),
       { { "n", "start new…", style = "start" }, { "?", "all keys", style = "dim", own = true } }
   end
 
   local function detail_keys(item)
-    return vim.list_extend(now_keys(item), { { "<Esc>", back, own = true } }),
+    return vim.list_extend(now_keys(item), { { "<Esc>", "board", own = true } }),
       { { "?", "all keys", style = "dim", own = true } }
-  end
-
-  -- The runs page's bar: the selected item's run keys, then stopping and
-  -- showing the picked run.
-  local function runs_keys(item)
-    local list = {}
-    for _, k in ipairs(run_keys) do
-      if run_of(item, k.run) then table.insert(list, { k[1], k.run, own = true }) end
-    end
-    local r = run_of(item, col)
-    if r and (r.state == "running" or r.state == "failed") then table.insert(list, { "x", "stop " .. col, own = true }) end
-    if r then table.insert(list, { "<CR>", "show " .. col, own = true }) end
-    return list, { { "?", "all keys", style = "dim", own = true } }
   end
 
   local function hide(p) api.nvim_win_set_config(p.win, { hide = true }) end
@@ -862,32 +736,13 @@ function M.open(opts)
       local l, r = list_keys(selected())
       foot = key_bar(l, r, nil, W)
       cursor = pos[sel]
-    elseif view == "runs" then
-      local lines, order, rows
-      lines, order, rows, columns = runs_page(items, groups, sel, col, W)
-      keep_selection(order)
-      if not vim.tbl_contains(columns, col) then col = columns[1] end
-      local selrow
-      lines, order, rows, columns, selrow = runs_page(items, groups, sel, col, W)
-      layout.order, layout.rows = order, rows
-      head = runs_top(items, W)
-      body = lines
-      selrows = selrow and { selrow, selrow }
-      foot = key_bar(runs_keys(selected()), select(2, runs_keys(selected())), nil, W)
-      cursor = selrow
     else
       local item = selected()
       local page = item and pages[item.id]
       if item and asked ~= item.id then ask_details() end
       page = page or { head = { { { " " .. (item and item.name or ""), "RigDashBrand" } } }, body = { "", "  …" } }
-      -- j and k go through the list Detail was opened from.
-      local order
-      if back == "runs" then
-        order = select(2, runs_page(items, groups, sel, col, W))
-      else
-        order = select(3, board(items, groups, sel, W))
-      end
-      layout.order, layout.rows = order, {}
+      -- j and k go through the board's order.
+      layout.order, layout.rows = select(3, board(items, groups, sel, W)), {}
       head = page.head or {}
       body = page.body or {}
       local l, r = detail_keys(item)
@@ -946,7 +801,6 @@ function M.open(opts)
 
   local function go(v)
     if v == "detail" then
-      back = view
       asked = nil
       pcall(api.nvim_win_set_cursor, panels.body.win, { 1, 0 })
     end
@@ -1017,7 +871,7 @@ function M.open(opts)
   -- The sections of the key list, in order, by the group each key names.
   local sections = {
     { "start", "Start" }, { "check", "Check the work" }, { "plan", "The plan" },
-    { "pr", "The PR" }, { "tidy", "Tidy up" }, { "runs", "Runs page" }, { "move", "Get around" },
+    { "pr", "The PR" }, { "tidy", "Tidy up" }, { "tabs", "Tabs and commands" }, { "move", "Get around" },
   }
 
   -- The key list: every key by what it's for, two sections to a row, then the glyphs.
@@ -1032,14 +886,8 @@ function M.open(opts)
       table.insert(by[g], k)
     end
     by.move = vim.list_extend(by.move or {}, {
-      { "<Space>", desc = "details (esc goes back)" }, { "<Tab>", desc = "board / runs" },
+      { "<Space>", desc = "details (esc goes back)" },
     })
-    if #run_keys > 0 then
-      by.runs = vim.list_extend(vim.deepcopy(run_keys), {
-        { "h", desc = "pick the run on the left (l: right)" }, { "x", desc = "stop the picked run" },
-        { "<CR>", desc = "show the picked run's tab" },
-      })
-    end
     local blocks = {}
     for _, sec in ipairs(sections) do
       if by[sec[1]] then
@@ -1074,57 +922,20 @@ function M.open(opts)
 
   local buf = panels.body.buf
   local function map(lhs, fn) vim.keymap.set("n", lhs, fn, { buffer = buf, nowait = true }) end
-  local function pick_col(d)
-    local i = vim.fn.index(columns, col) + 1
-    if i == 0 then return end
-    col = columns[math.min(math.max(i + d, 1), #columns)]
-    draw()
-  end
-  -- The runs page's own keys, which it checks before the caller's run keys.
-  local on_runs = {
-    ["<CR>"] = function() if runs.open and run_of(selected(), col) then runs.open(selected(), col, dash) end end,
-    x = function() if runs.stop and run_of(selected(), col) then runs.stop(selected(), col, dash) end end,
-    h = function() pick_col(-1) end,
-    l = function() pick_col(1) end,
-  }
-  local lhss = {}
-  for _, list in ipairs({ keys, run_keys }) do
-    for _, k in ipairs(list) do
-      lhss[k[1]] = true
-    end
-  end
-  if #run_keys > 0 then
-    for lhs in pairs(on_runs) do
-      lhss[lhs] = true
-    end
-  end
-  for lhs in pairs(lhss) do
-    map(lhs, function()
-      if view == "runs" then
-        if on_runs[lhs] then return on_runs[lhs]() end
-        local k = run_key(lhs)
-        if k then k[2](selected(), dash) end
-        return
-      end
-      local k = key_of(lhs)
-      if k then k[2](selected(), dash) end
-    end)
+  for _, k in ipairs(keys) do
+    map(k[1], function() k[2](selected(), dash) end)
   end
   for lhs, d in pairs({ j = 1, k = -1, ["<Down>"] = 1, ["<Up>"] = -1, gg = -math.huge, G = math.huge }) do
     map(lhs, function() move(d) end)
   end
-  map("<Tab>", function()
-    if view == "board" then return go("runs") end
-    if view == "runs" then return go("board") end
-  end)
-  map("<Space>", function() go(view == "detail" and back or "detail") end)
+  map("<Space>", function() go(view == "detail" and "board" or "detail") end)
   map("<Esc>", function()
-    if view == "detail" then go(back) end
+    if view == "detail" then go("board") end
   end)
   map("<C-d>", function() scroll("<C-d>") end)
   map("<C-u>", function() scroll("<C-u>") end)
   map("q", function()
-    if view == "detail" then return go(back) end
+    if view == "detail" then return go("board") end
     close()
   end)
   map("?", function()

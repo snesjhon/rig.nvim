@@ -7,7 +7,6 @@ local files = require("rig.files")
 local claude = require("rig.dash.claude")
 local actions = require("rig.actions")
 local ago = require("rig.dash").ago
-local runs = require("rig.runs")
 local watch = require("rig.watch")
 local M = {}
 
@@ -548,8 +547,7 @@ local function build(name, def, dir, git, landed)
   for _, s in ipairs(item.steps or {}) do
     if s.at and (s.state == "old" or s.state == "you") then s.behind = behind(dir, s.at, rv and t.pr and t.pr.head or head, landed) end
   end
-  item.runs_def = def.runs
-  item.runs = runs.states(name, dir, def.runs or {}, running)
+  item.tabs, item.commands = def.tabs, def.commands
   return item
 end
 
@@ -711,20 +709,6 @@ local function items()
     table.insert(list, item)
   end
   return list
-end
-
--- A run's state lives in its session and its status command, which no file
--- shows, so worktrees with runs and a running session are read again on a
--- short timer.
-local function poll_runs()
-  local changed = false
-  for name, item in pairs(live.items) do
-    if item.running and item.runs_def and #item.runs_def > 0 then
-      local now = runs.states(name, item.dir, item.runs_def, true)
-      if not vim.deep_equal(now, item.runs) then item.runs, changed = now, true end
-    end
-  end
-  if changed then show() end
 end
 
 -- Branch, distance from the default branch, changes, and the newest commits
@@ -1233,23 +1217,41 @@ local function skill_keys()
   return list
 end
 
--- Keys for the runs in the config, each starting the run with that key on the
--- selected worktree. They work on the runs page only.
-local function run_keys()
+-- Runs command `c` from the config in `item`'s folder, and warns with its last
+-- line when it fails.
+local function run_command(item, c)
+  vim.system({ "sh", "-c", c.cmd }, { cwd = item.dir, text = true }, function(r)
+    if r.code == 0 then return end
+    local out = vim.trim((r.stderr or "") ~= "" and r.stderr or r.stdout or "")
+    vim.schedule(function() warn(("rig: %s in %s failed: %s"):format(c.name, item.name, out:match("[^\n]*$") or "")) end)
+  end)
+end
+
+-- Keys for the tabs and commands in the config. A tab key opens that tab in the
+-- selected worktree's session with its command typed in; a command key runs
+-- the command in the worktree's folder.
+local function tab_keys()
   local found, list = {}, {}
   for _, def in pairs(require("rig.config").sessions()) do
-    for _, r in ipairs(def.runs or {}) do
-      if r.key and not found[r.key] then
-        found[r.key] = true
-        table.insert(list, { r.key, function(item, dash)
-          if not item then return end
-          for _, mine in ipairs(item.runs_def or {}) do
-            if mine.key == r.key then return runs.start(item, mine.name, dash) end
-          end
-        end, desc = "start " .. r.name, run = r.name })
+    for _, kind in ipairs({ "tabs", "commands" }) do
+      for _, t in ipairs(def[kind] or {}) do
+        if not found[t.key] then
+          found[t.key] = true
+          table.insert(list, { t.key, function(item)
+            if not item then return end
+            for _, mine in ipairs(item[kind] or {}) do
+              if mine.key == t.key then
+                if kind == "tabs" then return require("rig.tabs").open(item, mine) end
+                return run_command(item, mine)
+              end
+            end
+            warn(("%s has no %s on %s in the rig config"):format(item.name, kind:sub(1, -2), t.key))
+          end, desc = kind == "tabs" and "open the " .. t.name .. " tab" or t.name, group = "tabs" })
+        end
       end
     end
   end
+  table.sort(list, function(a, b) return a[1] < b[1] end)
   return list
 end
 
@@ -1259,19 +1261,13 @@ function M.open(opts)
   -- rig dash runs in an nvim of its own, where a tabline from your config
   -- would only show the dashboard's buffer.
   if vim.g.rig_dash == 1 then vim.o.showtabline = 0 end
-  local all = vim.list_extend(vim.list_extend({}, keys), skill_keys())
+  local all = vim.list_extend(vim.list_extend(vim.list_extend({}, keys), skill_keys()), tab_keys())
   require("rig.dash").open({
     groups = groups, items = items, update = update_all, details = details, keys = all,
     -- Watches bring changes in, so the full update only catches what they
     -- miss, such as a new worktree, and keeps ages current.
     interval = 60000,
-    runs = {
-      keys = run_keys(),
-      open = function(item, name) runs.open(item, name, float) end,
-      stop = runs.stop,
-    },
   })
-  vim.uv.new_timer():start(3000, 3000, vim.schedule_wrap(function() serial(poll_runs) end))
 end
 
 return M
