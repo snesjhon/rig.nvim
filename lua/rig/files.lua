@@ -14,11 +14,17 @@ local function git_common(dir)
   return r.code == 0 and vim.trim(r.stdout) or nil
 end
 
+-- Worktrees whose repo already has the exclude line, so later writes skip the
+-- git call, which blocks and lets other callbacks run in the middle of a write.
+local excluded = {}
+
 -- Adds /.rig/ to the info/exclude of the repo `dir` is in. Returns false when
 -- `dir` isn't in a git repo.
 function M.exclude(dir)
+  if excluded[dir] then return true end
   local common = git_common(dir)
   if not common then return false end
+  excluded[dir] = true
   local exclude = common .. "/info/exclude"
   local f = io.open(exclude)
   local text = f and f:read("*a") or ""
