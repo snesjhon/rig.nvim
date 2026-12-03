@@ -907,9 +907,24 @@ function M.open(opts)
     if cur == base then api.nvim_set_current_win(panels.body.win) end
   end
 
+  -- opts.items waits on git, and vim.wait runs scheduled callbacks, so the
+  -- next timer tick would start a refresh inside this one. On a slow refresh
+  -- those nest without end until Lua runs out of stack, so a refresh asked
+  -- for while one runs waits and runs once after it.
+  local refreshing, again = false, false
   local function refresh()
     if closed then return end
+    if refreshing then
+      again = true
+      return
+    end
+    refreshing = true
     local ok, res = pcall(opts.items, dash)
+    refreshing = false
+    if again then
+      again = false
+      vim.schedule(refresh)
+    end
     if not ok then return vim.notify("rig dash: " .. tostring(res), vim.log.levels.ERROR) end
     items = res
     -- The detail page reads git, so it is asked for again only while shown.
