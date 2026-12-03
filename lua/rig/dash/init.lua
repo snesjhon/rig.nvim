@@ -599,7 +599,8 @@ end
 --              fetched      when its details last came from the server
 --              current      whether it is the worktree you are in, which is
 --                           selected when the dashboard opens
---            dash.refresh() redraws, for data that arrives later
+--            dash.refresh() asks for fresh data, and dash.show()
+--            redraws with the items as they stand, for data that arrives later
 --   details  function(item, done, width) that calls done(page) with the
 --            detail page of `item`: { head, body, note }, where head and body
 --            are lines (strings or lists of { text, highlight group } chunks)
@@ -617,6 +618,8 @@ end
 --            and x on the selected run. On the runs page only these keys work,
 --            so a board key such as one that removes a worktree can't fire there
 --   view     "board" (default) or "runs"
+--   update   function(dash) that asks for fresh data in the background and
+--            calls dash.show() as it arrives, so items only reads what it left
 --   interval ms between refreshes (default 3000)
 function M.open(opts)
   local api = vim.api
@@ -907,10 +910,21 @@ function M.open(opts)
     if cur == base then api.nvim_set_current_win(panels.body.win) end
   end
 
-  -- opts.items waits on git, and vim.wait runs scheduled callbacks, so the
-  -- next timer tick would start a refresh inside this one. On a slow refresh
-  -- those nest without end until Lua runs out of stack, so a refresh asked
-  -- for while one runs waits and runs once after it.
+  -- Reads the items as they stand and draws them.
+  local function show()
+    if closed then return end
+    local ok, res = pcall(opts.items, dash)
+    if not ok then return vim.notify("rig dash: " .. tostring(res), vim.log.levels.ERROR) end
+    items = res
+    -- The detail page reads git, so it is asked for again only while shown.
+    if view == "detail" then asked = nil end
+    draw()
+  end
+
+  -- If opts.update or opts.items waits, as on a process, vim.wait runs
+  -- scheduled callbacks, so the next timer tick would start a refresh inside
+  -- this one. On a slow refresh those nest without end until Lua runs out of
+  -- stack, so a refresh asked for while one runs waits and runs once after it.
   local refreshing, again = false, false
   local function refresh()
     if closed then return end
@@ -919,17 +933,15 @@ function M.open(opts)
       return
     end
     refreshing = true
-    local ok, res = pcall(opts.items, dash)
+    local ok, err = true, nil
+    if opts.update then ok, err = pcall(opts.update, dash) end
+    if not ok then vim.notify("rig dash: " .. tostring(err), vim.log.levels.ERROR) end
+    show()
     refreshing = false
     if again then
       again = false
       vim.schedule(refresh)
     end
-    if not ok then return vim.notify("rig dash: " .. tostring(res), vim.log.levels.ERROR) end
-    items = res
-    -- The detail page reads git, so it is asked for again only while shown.
-    if view == "detail" then asked = nil end
-    draw()
   end
 
   local function go(v)
@@ -996,7 +1008,7 @@ function M.open(opts)
     end
   end
 
-  dash = { refresh = refresh, close = close, busy = busy, draw = draw }
+  dash = { refresh = refresh, show = show, close = close, busy = busy, draw = draw }
 
   local function scroll(cmd)
     api.nvim_win_call(panels.body.win, function() vim.cmd("normal! " .. api.nvim_replace_termcodes(cmd, true, false, true)) end)
