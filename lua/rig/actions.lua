@@ -197,13 +197,16 @@ local function plan(t, ui)
   ui.open_file(t.plan.file)
 end
 
--- On your own ticket, brings the PR's new pushes into the branch, then has the
--- agent plan a revision for new comments: respond when teammates left some (it
--- takes yours too), else apply for yours.
+-- On your own ticket, fetches the PR again and brings its new pushes into the
+-- branch, then has the agent plan a revision for new comments: respond when
+-- teammates left some (it takes yours too), else apply for yours. While a
+-- round is approved but not yet built (Status other than pr-open), it stops
+-- after the pull, since a new round would replace the one waiting.
 local function update_ticket(t, ui)
-  if t.plan.status ~= "pr-open" or not t.pr then
-    return ui.fail(("%s has no open PR to update (%s)"):format(t.name, t.plan.status and "Status: " .. t.plan.status or "no plan"))
+  if not t.pr then
+    return ui.fail(("%s has no PR yet (%s)"):format(t.name, t.plan.status and "Status: " .. t.plan.status or "no plan"))
   end
+  if ui.pr_changed then ui.pr_changed(t.pr) end
   -- Comments are new when they are newer than the Comments line in agent.md
   -- (or the plan, for plans written before agent.md), or without one, than
   -- the commit checked out before the pull.
@@ -241,10 +244,17 @@ local function update_ticket(t, ui)
   if state.mergeable == "CONFLICTING" then
     ui.warn(("the PR conflicts with %s; b fixes it"):format(state.baseRefName or "its base"))
   end
+  local got = pulled > 0 and ("pulled %d commit%s; "):format(pulled, pulled == 1 and "" or "s") or ""
+  if t.plan.status ~= "pr-open" then
+    ui.warn(("%srefreshed the PR; the plan is at %s, so new comments wait until the agent finishes it (⏎ to check on it)")
+      :format(got, t.plan.status or "no status"))
+    -- On the board, ok redraws it so the refetched PR shows.
+    if ui.pr_changed then ui.ok() end
+    return
+  end
   done = ui.busy("checking the PR for comments")
   local theirs, mine = M.activity(t.pr)
   done()
-  local got = pulled > 0 and ("pulled %d commit%s; "):format(pulled, pulled == 1 and "" or "s") or ""
   -- ISO times in UTC compare as text.
   if theirs and theirs > seen and t.skills.respond then
     return ui.skill("respond", got .. "triaging the new comments")
