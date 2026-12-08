@@ -76,6 +76,30 @@ local function prose(lines)
   return table.concat(out, " ")
 end
 
+-- "X, Y, or Z" as its parts, leaving commas inside parentheses and code alone.
+local function split_options(list)
+  local parts, depth, code, start, i = {}, 0, false, 1, 1
+  while i <= #list do
+    local c = list:sub(i, i)
+    if c == "`" then code = not code
+    elseif not code and c == "(" then depth = depth + 1
+    elseif not code and c == ")" then depth = depth - 1
+    elseif not code and depth == 0 then
+      local sep = list:match("^,?%s+or%s+", i) or (c == "," and list:match("^,%s+", i))
+      if sep then
+        table.insert(parts, trim(list:sub(start, i - 1)))
+        i = i + #sep
+        start = i
+        goto continue
+      end
+    end
+    i = i + 1
+    ::continue::
+  end
+  table.insert(parts, trim(list:sub(start)))
+  return parts
+end
+
 -- One Open item: its name, the question (the first sentence ending in ?), the
 -- rest as context, its options (a sub-list), the agent's leaning, your answer
 -- and any ">>" comments.
@@ -115,13 +139,29 @@ local function decision(it)
   local q = body:find("?", 1, true)
   local question, context = nil, body
   if q then question, context = trim(body:sub(1, q)), trim(body:sub(q + 1)) end
+  -- Plans can list the options inline in the context, as "Options: X, or Y."
+  if #options == 0 then
+    local before, list, after = context:match("^(.-)%s*Options:%s*(.-%.)%s+(.*)$")
+    if not list then before, list, after = context:match("^(.-)%s*Options:%s*(.-)$"), nil, nil end
+    if not list then before, list = context:match("^(.-)%s*Options:%s*(.-)$") end
+    local parts = list and split_options((list:gsub("%.$", ""))) or {}
+    if #parts > 1 then
+      for n, part in ipairs(parts) do
+        table.insert(options, { key = tostring(n), text = "**" .. part:sub(1, 1):upper() .. part:sub(2) .. ".**" })
+      end
+      context = trim(before .. " " .. (after or ""))
+    end
+  end
   local pick, why
   if leaning then
     pick, why = leaning:match("^(.-),%s*because%s+(.*)$")
     pick, why = pick or leaning, why
     local k = pick:match("^%s*([A-Z0-9])%f[^%w]")
+    -- An option named in words matches the option it starts.
+    local lower = trim(pick):lower()
     for _, o in ipairs(options) do
-      if o.key == k then o.pick = true end
+      local text = (o.text:gsub("[*`]", "")):lower()
+      if o.key == k or (lower ~= "" and text:sub(1, #lower) == lower) then o.pick = true end
     end
   end
   return { name = name, question = question, context = context, options = options,
@@ -132,8 +172,19 @@ end
 local function render_decision(d, out, i, edit)
   table.insert(out, ":::: {.decision}")
   table.insert(out, "")
-  -- Without a question, the decision's name heads it.
-  table.insert(out, "### " .. (d.question or d.name or "Open") .. " {.question}")
+  -- The name sits above the question, since Fix and Decided refer to
+  -- decisions by name. Without a question, the name heads it.
+  if d.question and d.name then
+    table.insert(out, "::: dname")
+    table.insert(out, d.name)
+    table.insert(out, ":::")
+    table.insert(out, "")
+  end
+  -- A div, not a heading: pandoc would merge a heading's classes into the
+  -- decision's div when the heading comes first.
+  table.insert(out, "::: question")
+  table.insert(out, d.question or d.name or "Open")
+  table.insert(out, ":::")
   table.insert(out, "")
   if d.context ~= "" then table.insert(out, d.context) table.insert(out, "") end
   local matched = false
@@ -162,7 +213,7 @@ local function render_decision(d, out, i, edit)
       table.insert(out, "")
       if o.pick and d.why then
         table.insert(out, "::: why")
-        table.insert(out, "**Why.** " .. d.why)
+        table.insert(out, "**Why.** " .. d.why:sub(1, 1):upper() .. d.why:sub(2))
         table.insert(out, ":::")
         table.insert(out, "")
       end
@@ -173,7 +224,7 @@ local function render_decision(d, out, i, edit)
   end
   if d.pick and not matched then
     table.insert(out, "::: why")
-    table.insert(out, "**Agent's pick:** " .. d.pick .. "." .. (d.why and (" " .. d.why) or ""))
+    table.insert(out, "**Agent's pick:** " .. d.pick .. (d.why and (", because " .. d.why) or "") .. ".")
     table.insert(out, ":::")
     table.insert(out, "")
   end
