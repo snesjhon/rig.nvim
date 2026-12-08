@@ -13,6 +13,8 @@ rig review <PR URL> [-n name]    make the worktree for someone else's PR (r open
 On a worktree, by default the git worktree this shell is in (board key in brackets):
 rig plan [name]                  [p] open the plan, or the review plan when reviewing
 rig view [name]                  [V] read the plan (or review plan) as a page in the browser
+rig answer [name]                [E] answer the plan in the browser: rig serve in the session's
+                                 answer tab writes your answers and Status, then stops
 rig update [name]                [u] bring the PR's new commits and comments into the plan (review plan when reviewing)
 rig rebase [name]                [b] bring your PR up to date with its base: rebase and push a draft,
                                  merge a ready PR for you to push
@@ -65,6 +67,7 @@ local function dispatch(args)
   if cmd == "names" then return names(args) end
   local worktree = require("rig.worktree")
   if cmd == "dash" then return worktree.dash(args) end
+  if cmd == "serve" then return require("rig.serve").run(args) end
   -- The board's actions (lua/rig/actions.lua): new, ticket, adopt, review, plan, update, rebase, replan, mark, accept, pr, ready, park, rm.
   local action = require("rig.actions").command(cmd)
   if action then return require("rig.actions").cli(action, args) end

@@ -545,6 +545,15 @@ local function view(t, ui)
   job:wait()
 end
 
+-- Opens the plan as a page you can answer, served by rig serve in the
+-- session's answer tab; Enter there opens the page again when it already runs.
+local function answer(t, ui)
+  if t.review then return ui.fail("answering works on your own plans; V shows the review plan") end
+  if not t.plan.file then return ui.fail("no plan yet in " .. (t.name or t.dir)) end
+  if not t.name then return ui.fail(t.dir .. " is not a worktree session") end
+  ui.open_tab("answer", { require("rig.paths").bin(), "serve", t.name }, "\r")
+end
+
 -- Takes your draft PR out of draft, which asks its reviewers to review it.
 local function ready(t, ui)
   if t.review then return ui.fail("this worktree reviews someone else's PR") end
@@ -637,6 +646,7 @@ end
 M.list = {
   { verb = "plan", key = "p", group = "plan", run = plan, desc = "open the plan" },
   { verb = "view", key = "V", group = "plan", run = view, desc = "read it in the browser" },
+  { verb = "answer", key = "E", group = "plan", run = answer, desc = "answer it in the browser" },
   { verb = "update", key = "u", group = "plan", run = update, desc = "pull in the PR's new commits and comments" },
   { verb = "rebase", key = "b", group = "pr", run = rebase, desc = "catch up with its base" },
   { verb = "replan", key = "P", group = "plan", run = replan_board, cli = replan_cli, desc = "rewrite it from the ticket" },
@@ -742,6 +752,12 @@ function cli_ui(t)
       local inside, err = require("rig.open").review_tab(opts)
       if err then fail(err) end
       if not inside then exec({ vim.v.progpath, "-c", require("rig.open").review_command(opts) }) end
+    end,
+    -- Inside a session it opens in that session's tab, else in this terminal.
+    open_tab = function(tab, cmd, keys)
+      local inside, err = cli.open_tab(t.name, tab, cmd, keys)
+      if err then fail(err) end
+      if not inside then cli.exec(cmd) end
     end,
     skill = function(name)
       if not t.name then fail(t.dir .. " is not a worktree session") end

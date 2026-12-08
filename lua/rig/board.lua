@@ -1132,6 +1132,12 @@ local function board_ui(item, dash)
     confirm = function(msg) return vim.fn.confirm(msg, "&Yes\n&No", 2) == 1 end,
     pr_changed = function(url) if prs[url] then prs[url].at = 0 end end,
     open_file = function(file) open_file(item, file) end,
+    open_tab = function(tab, cmd, keys)
+      if open_in(require("mux.cli").open_tab, item.name, tab, cmd, keys) then return end
+      vim.cmd.tabnew()
+      vim.fn.jobstart(cmd, { term = true })
+      vim.cmd.startinsert()
+    end,
     open_review = function(opts)
       if open_in(require("rig.open").review_tab, opts) then return end
       require("rig.open").review(opts, {
