@@ -54,7 +54,7 @@ rig reads them from the plan when there is no `agent.md`, for plans written befo
 2. [Respond: <topic>](rounds/02-respond.md), open
 ```
 
-An apply or respond round is `open` until the skill pushes it, then `pushed`; a rebase or merge round is `done`. While a round is open you answer in its file, then set Status in the plan as usual. `rig replan` rewrites the plan, keeps the Rounds list, and leaves `rounds/` alone.
+An apply or respond round is `open` until the skill pushes it, then `pushed`; a rebase or merge round is `done`. While a round is open you check its Do boxes in its file and answer its decisions in the plan, then set Status in the plan as usual. `rig replan` rewrites the plan, keeps the Rounds list, and leaves `rounds/` alone.
 
 `rig rebase` on a ticket at `pr-open` brings the branch up to date with the PR's base. A draft PR is rebased and force-pushed (with a lease, so it never overwrites someone else's push). A PR out of draft gets a merge commit that rig leaves for you to push, since a reviewer may be reading its commits; the board shows `push the merge` until you do. When the rebase or merge stops on conflicts, rig runs the `resolve` skill with it still in progress (without one, rig undoes it). The skill resolves the conflicts, runs the tests, and writes a round file that says what conflicted and how it resolved each one, under one of these headings:
 
