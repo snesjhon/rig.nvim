@@ -167,6 +167,7 @@ A place can point at a file the PR doesn't change. Other fields are ignored, so 
 `V` on the board (`rig view`) shows the plan, or a review worktree's review plan, as a page in the browser. rig builds it from the Markdown each time, into `.rig/html/`, and never reads it back, so the Markdown stays the only source. These shapes get their own layout; anything else shows as written:
 
 - An `## Open` item is `- [ ] **<Name>.** <question ending in ?> <context>`, then its options as a numbered list (`1. **<Option>.** <what it does>`), then `(leaning: <option number>, because <why>)` and an `Answer:` line. The page shows the question, the options as cards with the agent's pick marked, and your answer or that it waits on you.
-- `## How it works today` with every step as `1. **<Piece>.** <one sentence>` shows as a row of steps. A step that ends in `(changed by <what>)` stands out.
+- `## How it works today` with steps as `1. **<Piece>.** <one sentence>` shows as numbered steps read top to bottom. A step that ends in `(changed by <what>)` gets a marked number and a tag naming what changes it.
 - `## Fix` steps as `1. **<Name>.** <text>` show with their state: done with the last commit from `agent.md`'s Phases, building, or for a step that ends in `(only if <decision> is <option>)`, that condition. `Rejected:` lines after the list show as one line.
-- `## Decided` and `## Rounds` sit side by side, and `## Problem` and `## Tests` fold under Background, open while Status is `planning` or `rework`.
+- `## Rounds` lists each round with its state.
+- Sections keep the plan's order. Everything after `# Background` (Problem, How it works today, Fix, Tests, Decided) sits under a Background label below the decisions.

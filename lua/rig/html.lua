@@ -4,9 +4,10 @@
 -- and never reads a page back.
 --
 -- The plan's known sections (docs/contract.md) get their own layout: open
--- decisions as a question with option cards, How it works today as a row of
--- steps, Fix as a list of steps with their state, Decided and Rounds side by
--- side, and Problem and Tests folded under Background. Rig rewrites them as
+-- decisions as a question with option cards, How it works today as numbered
+-- steps, Fix as a list of steps with their state, and Rounds with each
+-- round's state. Sections keep the plan's order, with everything after
+-- "# Background" under a Background label. Rig rewrites them as
 -- Markdown with pandoc's fenced divs and spans, then pandoc makes one page.
 -- Other sections and other files pass through as they are.
 local files = require("rig.files")
@@ -385,6 +386,7 @@ end
 local function render_rounds(sec, out)
   table.insert(out, "## " .. sec.title)
   table.insert(out, "")
+  table.insert(out, "::: rounds")
   for _, it in ipairs((items(sec.lines))) do
     local link, state = it.head:match("^(.-),%s*(%a+)%s*$")
     if link then
@@ -393,6 +395,7 @@ local function render_rounds(sec, out)
       table.insert(out, "- " .. it.head)
     end
   end
+  table.insert(out, ":::")
   table.insert(out, "")
 end
 
@@ -439,20 +442,18 @@ local function layout(text, dir, edit)
   local pr = text:match("\nPR: (https://%S+)")
   text = text:gsub("\nStatus: [^\n]*", "", 1):gsub("\nPR: https://[^\n]*", "", 1):gsub("\n_To answer:[^\n]*_", "", 1)
 
-  local by = {}
-  local rest = {}
-  local title
+  -- The page keeps the plan's two parts in file order: what waits on you, then
+  -- Background, which holds what rarely changes once written.
+  local top, background = {}, {}
+  local title, into = nil, top
   for _, sec in ipairs(sections(text)) do
     local key = (sec.title or ""):lower()
     if sec.level == 1 and not title and sec.title then
       title = sec.title
     elseif sec.level == 1 and key == "background" then
-      -- Its sections are placed by name below.
-    elseif sec.level == 2 and ({ ["where it stands"] = 1, open = 1, ["how it works today"] = 1, fix = 1,
-      decided = 1, rounds = 1, problem = 1, tests = 1 })[key] then
-      by[key] = sec
+      into = background
     elseif sec.level > 0 or trim(table.concat(sec.lines)) ~= "" then
-      table.insert(rest, sec)
+      table.insert(into, sec)
     end
   end
 
@@ -474,57 +475,51 @@ local function layout(text, dir, edit)
       table.insert(out, "")
     end
   end
-  if by["where it stands"] then
-    table.insert(out, "::: lead")
-    vim.list_extend(out, by["where it stands"].lines)
-    table.insert(out, ":::")
-    table.insert(out, "")
-  end
-  if by.open then
-    local list = items(by.open.lines)
-    if #list == 0 then
-      table.insert(out, "::: nothing")
-      table.insert(out, "Nothing waits on you.")
-      table.insert(out, ":::")
-      table.insert(out, "")
-    end
-    for i, it in ipairs(list) do render_decision(decision(it), out, i, edit) end
-  end
-  if edit then
+  local actions_done = false
+  local function add_actions()
+    if not edit or actions_done then return end
+    actions_done = true
     table.insert(out, ('<input type="hidden" id="version" value="%s">'):format(version))
     table.insert(out, "")
     vim.list_extend(out, actions)
   end
-  if by.problem and (status == "planning" or status == "rework") then
-    plain(by.problem, out)
-    by.problem = nil
-  end
-  if by["how it works today"] and not render_flow(by["how it works today"], out) then
-    plain(by["how it works today"], out)
-  end
-  if by.fix and not render_fix(by.fix, out, dir, status) then plain(by.fix, out) end
-  if by.decided or by.rounds then
-    table.insert(out, ":::: pair")
-    for _, key in ipairs({ "decided", "rounds" }) do
-      if by[key] then
-        table.insert(out, "::: col")
-        if key == "rounds" then render_rounds(by[key], out) else plain(by[key], out) end
+
+  local function render(sec)
+    local key = (sec.title or ""):lower()
+    if sec.level == 2 and key == "where it stands" then
+      table.insert(out, "::: lead")
+      vim.list_extend(out, sec.lines)
+      table.insert(out, ":::")
+      table.insert(out, "")
+    elseif sec.level == 2 and key == "open" then
+      local list = items(sec.lines)
+      if #list == 0 then
+        table.insert(out, "::: nothing")
+        table.insert(out, "Nothing waits on you.")
         table.insert(out, ":::")
+        table.insert(out, "")
       end
+      for i, it in ipairs(list) do render_decision(decision(it), out, i, edit) end
+      add_actions()
+    elseif sec.level == 2 and key == "rounds" then
+      render_rounds(sec, out)
+    elseif sec.level == 2 and key == "how it works today" then
+      if not render_flow(sec, out) then plain(sec, out) end
+    elseif sec.level == 2 and key == "fix" then
+      if not render_fix(sec, out, dir, status) then plain(sec, out) end
+    else
+      plain(sec, out)
     end
-    table.insert(out, "::::")
-    table.insert(out, "")
   end
-  for _, sec in ipairs(rest) do plain(sec, out) end
-  if by.problem or by.tests then
-    -- Open while the plan is new, when Problem is what you read first.
-    local open = (status == "planning" or status == "rework") and " open" or ""
-    table.insert(out, "<details class=\"background\"" .. open .. ">")
-    table.insert(out, "<summary>Background</summary>")
+
+  for _, sec in ipairs(top) do render(sec) end
+  add_actions()
+  if #background > 0 then
+    table.insert(out, '<div class="part">Background</div>')
     table.insert(out, "")
-    if by.problem then plain(by.problem, out) end
-    if by.tests then plain(by.tests, out) end
-    table.insert(out, "</details>")
+    table.insert(out, "::::::: background")
+    for _, sec in ipairs(background) do render(sec) end
+    table.insert(out, ":::::::")
     table.insert(out, "")
   end
   return table.concat(out, "\n")

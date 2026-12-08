@@ -84,20 +84,19 @@
   .rejected { margin-top: 12px; font-size: 14px; color: var(--dim); }
   .rejected strong { color: var(--ink); }
 
-  /* Decided and Rounds side by side. */
-  .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; border-top: 3px solid var(--ink); margin-top: 44px; padding-top: 14px; }
-  .pair h2 { border-top: 0; margin-top: 0; padding-top: 0; }
-  .pair ul, .pair ol { list-style: none; padding: 0; margin: 0; }
-  .pair li { font-size: 15px; padding: 8px 0; border-bottom: 1px solid var(--rule); }
-  .pair li p { margin: 0; }
-  .pair .state { float: right; margin-left: 12px; font-weight: 700; }
+  /* Rounds: one line each, with its state on the right. */
+  .rounds ul { list-style: none; padding: 0; margin: 0; }
+  .rounds li { font-size: 15px; padding: 8px 0; border-bottom: 1px solid var(--rule); }
+  .rounds li p { margin: 0; }
+  .rounds .state { float: right; margin-left: 12px; font-weight: 700; }
   .state.pushed, .state.done { color: var(--done); }
   .state.open { color: var(--yours); }
-  @media (max-width: 600px) { .pair { grid-template-columns: minmax(0, 1fr); } }
 
-  details.background { margin-top: 44px; border-top: 3px solid var(--ink); padding-top: 14px; }
-  details.background summary { font-size: 22px; font-weight: 700; cursor: pointer; }
-  details.background h2 { border-top: 0; margin-top: 20px; padding-top: 0; font-size: 18px; }
+  /* Background: the plan's second part, under its own label, with lighter section rules. */
+  .part { margin-top: 64px; padding-top: 12px; border-top: 3px solid var(--ink); color: var(--dim); font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+  .background h2 { margin-top: 32px; padding-top: 12px; border-top: 1px solid var(--rule); font-size: 20px; }
+  .background > h2:first-child { margin-top: 8px; padding-top: 0; border-top: 0; }
+  .background > p, .background > ul, .background > ol { font-size: 15px; }
 
   /* Plain quotes indent; ">>" comments, a quote in a quote to Markdown, sit in a plain box. */
   blockquote { margin: 0 0 12px 16px; color: var(--soft); }
