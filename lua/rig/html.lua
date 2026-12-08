@@ -256,30 +256,37 @@ local function render_decision(d, out, i, edit)
   table.insert(out, "")
 end
 
--- How it works today as a row of steps, when each item has a name. An item
--- that ends in "(changed by <what>)" is the step the fix or a decision changes.
+-- How it works today as numbered steps read top to bottom, the order data
+-- flows through them. An item that ends in "(changed by <what>)" is a step the
+-- fix or a decision changes, and is marked with what changes it.
 local function render_flow(sec, out)
-  local list = items(sec.lines)
-  for _, it in ipairs(list) do
-    if not named(it.head) then return false end
-  end
+  local list, after = items(sec.lines)
   if #list == 0 then return false end
   table.insert(out, "## " .. sec.title)
   table.insert(out, "")
-  table.insert(out, ":::: {.flow}")
-  for _, it in ipairs(list) do
+  table.insert(out, "::::: flow")
+  for n, it in ipairs(list) do
     local name, rest = named(it.head)
     rest = trim(rest .. " " .. prose(it.lines))
-    local by = rest:match("%(changed by ([^)]*)%)%s*$")
-    if by then rest = trim(rest:gsub("%(changed by [^)]*%)%s*$", "")) end
-    table.insert(out, by and "::: {.step .changed}" or "::: step")
-    table.insert(out, "**" .. name .. "**")
-    table.insert(out, "")
+    local by = rest:match("%(changed by ([^)]*)%)%.?%s*$")
+    if by then rest = trim(rest:gsub("%s*%(changed by [^)]*%)%.?%s*$", "")) end
+    table.insert(out, by and ":::: {.step .changed}" or ":::: step")
+    table.insert(out, "::: n")
+    table.insert(out, tostring(it.n or n))
+    table.insert(out, ":::")
+    table.insert(out, "::: body")
+    if name then
+      table.insert(out, "**" .. name .. "**")
+      table.insert(out, "")
+    end
     table.insert(out, rest)
     if by then table.insert(out, "") table.insert(out, "[Changed by " .. by .. "]{.by}") end
     table.insert(out, ":::")
+    table.insert(out, "::::")
   end
-  table.insert(out, "::::")
+  table.insert(out, ":::::")
+  table.insert(out, "")
+  for _, l in ipairs(after or {}) do table.insert(out, l) end
   table.insert(out, "")
   return true
 end

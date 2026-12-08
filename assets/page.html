@@ -63,15 +63,16 @@
   .answer p { margin: 0; font-size: 14px; }
   .nothing { margin-top: 24px; color: var(--dim); }
 
-  /* How it works today: the steps in a row, the one the fix changes in ink. */
-  .flow { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 20px; }
-  .step { position: relative; background: var(--card); padding: 12px; font-size: 13px; color: var(--dim); }
-  .step p { margin: 0 0 4px; }
-  .step p:first-child { font-size: 15px; color: var(--ink); }
-  .step:not(:last-child)::after { content: "›"; position: absolute; right: -15px; top: 50%; transform: translateY(-50%); color: var(--dim); font-size: 16px; }
-  .step.changed { background: var(--ink); color: var(--bg); outline: 3px solid var(--yours); }
-  .step.changed p:first-child { color: var(--bg); }
-  .step .by { font-weight: 700; }
+  /* How it works today: numbered steps joined by a line, read top to bottom.
+     A step the fix changes has a yellow number and says what changes it. */
+  .flow { margin: 4px 0 12px; }
+  .step { position: relative; display: grid; grid-template-columns: 26px minmax(0, 1fr); column-gap: 14px; padding-bottom: 18px; font-size: 15px; color: var(--soft); }
+  .step:not(:last-child)::before { content: ""; position: absolute; left: 12px; top: 28px; bottom: 4px; width: 2px; background: var(--rule); }
+  .step .n p { margin: 0; width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--edge); background: var(--bg); color: var(--dim); font-size: 13px; font-weight: 700; line-height: 22px; text-align: center; }
+  .step .body p { margin: 0 0 2px; }
+  .step .body strong { color: var(--ink); }
+  .step.changed .n p { border-color: var(--yours); background: var(--yours-bg); color: var(--yours); }
+  .step .by { display: inline-block; margin-top: 4px; padding: 1px 8px; border-radius: 10px; background: var(--yours-bg); color: var(--yours); font-size: 12px; font-weight: 600; }
 
   /* Fix: each step with its state, done in green, waiting on you in yellow. */
   .fix-step { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--rule); font-size: 15px; }
