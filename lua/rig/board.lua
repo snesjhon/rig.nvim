@@ -45,21 +45,25 @@ local function read(file)
   return text
 end
 
--- The Status, PR, Self-review and Comments lines and first heading of the
--- worktree's plan, and when it last changed.
+-- The Status and PR lines and first heading of the worktree's plan, when it
+-- last changed, and the Self-review and Comments lines. Those two live in
+-- agent.md so the plan holds only what the user reads; plans written before
+-- agent.md keep them in the plan.
 local function read_plan(dir)
   local file = ticket_file(dir, "plan.md")
   local text = read(file)
   if not text then return {} end
   text = "\n" .. text
+  local agent = read(ticket_file(dir, "agent.md"))
+  local meta = agent and "\n" .. agent or text
   local stat = vim.uv.fs_stat(file)
   return {
     file = file,
     status = files.status(text:match("\nStatus: ([^\n]*)")),
     pr = text:match("\nPR: (https://%S+)"),
     heading = text:match("\n# ([^\n]+)"),
-    self_review = text:match("\nSelf%-review: done %(at (%x+)%)"),
-    comments = text:match("\nComments: (%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%dZ)"),
+    self_review = meta:match("\nSelf%-review: done %(at (%x+)%)"),
+    comments = meta:match("\nComments: (%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%dZ)"),
     time = stat and stat.mtime.sec,
   }
 end
@@ -559,7 +563,7 @@ local live = { sessions = {}, items = {}, updating = {} }
 -- The .rig files the board reads. Others, like a gateway's log or the files
 -- the board writes itself, change often and say nothing new.
 local watched_files = {
-  ["plan.md"] = true, ["review.json"] = true, ["review.md"] = true, ["reviewed"] = true,
+  ["plan.md"] = true, ["agent.md"] = true, ["review.json"] = true, ["review.md"] = true, ["reviewed"] = true,
   ["test.md"] = true, ["walkthrough.json"] = true, ["verify.md"] = true,
   ["verify-accepted"] = true, ["parked"] = true,
 }

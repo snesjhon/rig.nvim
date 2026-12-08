@@ -204,9 +204,10 @@ local function update_ticket(t, ui)
   if t.plan.status ~= "pr-open" or not t.pr then
     return ui.fail(("%s has no open PR to update (%s)"):format(t.name, t.plan.status and "Status: " .. t.plan.status or "no plan"))
   end
-  -- Comments are new when they are newer than the plan's Comments line, or
-  -- without one, than the commit checked out before the pull.
-  local seen = files.field(files.read(t.dir, "plan.md"), "Comments")
+  -- Comments are new when they are newer than the Comments line in agent.md
+  -- (or the plan, for plans written before agent.md), or without one, than
+  -- the commit checked out before the pull.
+  local seen = files.field(files.read(t.dir, "agent.md") or files.read(t.dir, "plan.md"), "Comments")
   if not (seen and seen:match("^%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%dZ$")) then
     local ct = tonumber(vim.trim(git(t.dir, { "log", "-1", "--format=%ct" }).stdout or ""))
     seen = ct and os.date("!%Y-%m-%dT%H:%M:%SZ", ct) or ""

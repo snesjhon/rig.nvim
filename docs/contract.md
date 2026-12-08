@@ -24,9 +24,16 @@ Any Markdown, with these lines anywhere in it:
 ```
 Status: <status>
 PR: <url>
+```
+
+The plan is for you to read, so lines only the agent and rig need go in `agent.md` next to it:
+
+```
 Self-review: done (at <commit>)
 Comments: <ISO time, UTC, of the newest PR review or comment a revision has read>
 ```
+
+rig reads them from the plan when there is no `agent.md`, for plans written before it.
 
 `Status` is one of:
 
