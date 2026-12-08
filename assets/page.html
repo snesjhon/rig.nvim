@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>$pagetitle$</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;600;700&amp;family=Noto+Sans+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+  /* Colors from the Ignition gateway's colors.css; light unless the system is dark. */
+  :root {
+    --bg: #ffffff; --card: #f2f4f8; --rule: #dde1e6; --edge: #a2a9b0; --dim: #697077; --soft: #4d5358; --ink: #121619;
+    --accent: #0C7BB3; --pick: #e8f4fa; --done: #038537; --yours: #916a00; --yours-bg: #fcf2e6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121619; --card: #21272a; --rule: #343a3f; --edge: #4d5358; --dim: #a2a9b0; --soft: #c1c7cd; --ink: #f2f4f8;
+      --accent: #53baed; --pick: #0b3247; --done: #8ef5b7; --yours: #f1c21b; --yours-bg: #2b2512;
+    }
+  }
+  * { box-sizing: border-box; min-width: 0; }
+  html { background: var(--bg); color: var(--ink); }
+  body { margin: 0; font: 16px/1.5 "Noto Sans", -apple-system, Helvetica, Arial, sans-serif; overflow-x: clip; }
+  main { max-width: 60rem; margin: 0 auto; padding: 32px 28px 72px; }
+  a { color: var(--accent); }
+  code { font: 0.86em/1.4 "Noto Sans Mono", ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+  pre { background: var(--card); padding: 12px 14px; border-radius: 6px; overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--rule); }
+  p { margin: 0 0 12px; }
+
+  h1 { margin: 0; font-size: 30px; line-height: 1.1; letter-spacing: -0.02em; }
+  .meta { margin: 8px 0 0; font-size: 14px; color: var(--dim); }
+  .meta .id { font-family: "Noto Sans Mono", monospace; font-size: 13px; }
+  .meta a { text-decoration: none; }
+  .lead { margin-top: 20px; font-size: 15px; color: var(--soft); }
+  h2 { margin: 44px 0 12px; padding-top: 14px; border-top: 3px solid var(--ink); font-size: 22px; line-height: 1.2; letter-spacing: -0.01em; }
+
+  /* Open decisions: the question, options as radio cards with the agent's pick, and your answer. */
+  .decision { margin-top: 32px; }
+  .question { margin: 0 0 6px; font-size: 22px; line-height: 1.2; }
+  .decision > p { color: var(--soft); font-size: 15px; }
+  .options { display: flex; flex-direction: column; gap: 10px; margin: 16px 0 16px; }
+  .option { display: grid; grid-template-columns: 22px minmax(0, 1fr); column-gap: 14px; padding: 14px 16px; background: var(--card); border: 1px solid var(--rule); border-radius: 8px; }
+  .option > * { grid-column: 2; margin: 0 0 4px; }
+  .option > p:first-child { grid-column: 1; grid-row: 1 / span 9; margin: 2px 0 0; }
+  .option .dot { display: block; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--edge); background: var(--bg); font-size: 0; }
+  .option.pick { background: var(--pick); border-color: var(--accent); }
+  .option.pick .dot { border-color: var(--accent); box-shadow: inset 0 0 0 4px var(--bg), inset 0 0 0 10px var(--accent); }
+  .option .head p { display: flex; justify-content: space-between; gap: 12px; margin: 0; font-size: 17px; }
+  .option .tag { font-size: 13px; font-weight: 600; color: var(--accent); white-space: nowrap; }
+  .option > p:not(:first-child) { font-size: 15px; color: var(--soft); }
+  .option .why { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--rule); }
+  .option .why p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--soft); }
+  .option .why strong { color: var(--accent); }
+  .why { font-size: 15px; }
+  .why strong { color: var(--accent); }
+  .answer-label p { margin: 0 0 6px; font-size: 13px; color: var(--dim); }
+  .answer { padding: 8px 12px; border: 1px solid var(--edge); border-radius: 6px; font-size: 14px; line-height: 1.5; }
+  .answer.empty { color: var(--dim); }
+  .answer p { margin: 0; font-size: 14px; }
+  .nothing { margin-top: 24px; color: var(--dim); }
+
+  /* How it works today: the steps in a row, the one the fix changes in ink. */
+  .flow { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 20px; }
+  .step { position: relative; background: var(--card); padding: 12px; font-size: 13px; color: var(--dim); }
+  .step p { margin: 0 0 4px; }
+  .step p:first-child { font-size: 15px; color: var(--ink); }
+  .step:not(:last-child)::after { content: "›"; position: absolute; right: -15px; top: 50%; transform: translateY(-50%); color: var(--dim); font-size: 16px; }
+  .step.changed { background: var(--ink); color: var(--bg); outline: 3px solid var(--yours); }
+  .step.changed p:first-child { color: var(--bg); }
+  .step .by { font-weight: 700; }
+
+  /* Fix: each step with its state, done in green, waiting on you in yellow. */
+  .fix-step { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--rule); font-size: 15px; }
+  .fix-step p { margin: 0; }
+  .fix-step .num { font-weight: 700; }
+  .fix-step .state { font-weight: 700; white-space: nowrap; text-align: right; color: var(--dim); }
+  .fix-step.done .state { color: var(--done); }
+  .fix-step.if .num, .fix-step.if .state, .fix-step.now .state { color: var(--yours); }
+  .rejected { margin-top: 12px; font-size: 14px; color: var(--dim); }
+  .rejected strong { color: var(--ink); }
+
+  /* Decided and Rounds side by side. */
+  .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; border-top: 3px solid var(--ink); margin-top: 44px; padding-top: 14px; }
+  .pair h2 { border-top: 0; margin-top: 0; padding-top: 0; }
+  .pair ul, .pair ol { list-style: none; padding: 0; margin: 0; }
+  .pair li { font-size: 15px; padding: 8px 0; border-bottom: 1px solid var(--rule); }
+  .pair li p { margin: 0; }
+  .pair .state { float: right; margin-left: 12px; font-weight: 700; }
+  .state.pushed, .state.done { color: var(--done); }
+  .state.open { color: var(--yours); }
+  @media (max-width: 600px) { .pair { grid-template-columns: minmax(0, 1fr); } }
+
+  details.background { margin-top: 44px; border-top: 3px solid var(--ink); padding-top: 14px; }
+  details.background summary { font-size: 22px; font-weight: 700; cursor: pointer; }
+  details.background h2 { border-top: 0; margin-top: 20px; padding-top: 0; font-size: 18px; }
+
+  /* Plain quotes indent; ">>" comments, a quote in a quote to Markdown, sit in a plain box. */
+  blockquote { margin: 0 0 12px 16px; color: var(--soft); }
+  blockquote:has(> blockquote) { margin-left: 0; }
+  blockquote blockquote { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--edge); border-radius: 6px; color: var(--ink); }
+  blockquote blockquote p { margin: 0; }
+$if(edit)$
+  /* Edit mode: radios on the options, the note field, and the buttons. */
+  input.dot { appearance: none; margin: 2px 0 0; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--edge); background: var(--bg); cursor: pointer; }
+  input.dot:checked { border-color: var(--accent); box-shadow: inset 0 0 0 4px var(--bg), inset 0 0 0 10px var(--accent); }
+  .option:has(input.dot) { cursor: pointer; }
+  .option:has(input.dot:checked) { background: var(--pick); border-color: var(--accent); }
+  .option > input.dot { grid-column: 1; grid-row: 1 / span 9; }
+  label.answer-label { display: block; margin: 0 0 6px; font-size: 13px; color: var(--dim); }
+  textarea.answer { display: block; width: 100%; font: inherit; font-size: 14px; color: var(--ink); background: var(--bg); resize: vertical; }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 24px; }
+  .actions button { font: inherit; font-size: 15px; padding: 10px 18px; border-radius: 6px; border: 1px solid var(--edge); background: var(--bg); color: var(--ink); cursor: pointer; }
+  .actions button.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 600; }
+  .actions button.armed { outline: 3px solid var(--yours); outline-offset: 2px; }
+  .actions .keys { margin-left: auto; font-size: 13px; color: var(--dim); }
+  kbd { font: 13px "Noto Sans Mono", monospace; color: var(--accent); }
+  .sent { margin-top: 24px; font-size: 15px; }
+  .sent.error { color: var(--yours); }
+$endif$
+</style>
+</head>
+<body>
+<main>
+$body$
+</main>
+$if(edit)$
+<script>
+// Answers the plan: picks go in the radios, notes in the fields, and Approve or
+// Rework sends them to rig serve, which writes plan.md. Keys: 1-9 pick an
+// option in the decision you are in, a and w approve or rework, each pressed
+// twice so a stray key sends nothing.
+(function () {
+  var token = new URLSearchParams(location.search).get("t") || "";
+  var decisions = Array.prototype.slice.call(document.querySelectorAll(".decision"));
+  var armed = null;
+
+  document.querySelectorAll(".option").forEach(function (o) {
+    o.addEventListener("click", function () {
+      var r = o.querySelector("input.dot");
+      if (r) r.checked = true;
+    });
+  });
+
+  function current() {
+    var a = document.activeElement && document.activeElement.closest && document.activeElement.closest(".decision");
+    if (a) return a;
+    for (var i = 0; i < decisions.length; i++) {
+      if (decisions[i].getBoundingClientRect().bottom > 40) return decisions[i];
+    }
+    return decisions[decisions.length - 1];
+  }
+
+  function say(text, error) {
+    var p = document.getElementById("sent");
+    p.hidden = false;
+    p.textContent = text;
+    p.classList.toggle("error", !!error);
+  }
+
+  function send(status) {
+    var answers = decisions.map(function (d, i) {
+      var r = d.querySelector("input.dot:checked");
+      var n = document.getElementById("n" + (i + 1));
+      return { option: r ? r.value : null, name: r ? r.dataset.name : null, note: n ? n.value : "" };
+    });
+    var body = JSON.stringify({ version: document.getElementById("version").value, answers: answers, status: status });
+    document.querySelectorAll("button, input, textarea").forEach(function (el) { el.disabled = true; });
+    fetch("/submit?t=" + encodeURIComponent(token), { method: "POST", headers: { "Content-Type": "application/json" }, body: body })
+      .then(function (r) {
+        if (r.ok) {
+          document.getElementById("actions").hidden = true;
+          say(status === "approved" ? "Approved. The agent builds it from here; you can close this window." : "Sent for rework. The agent rewrites the plan from your answers; you can close this window.");
+        } else if (r.status === 409) {
+          say("The plan changed since this page opened, so nothing was written. Reload the page (r) to answer the new one.", true);
+        } else {
+          return r.text().then(function (t) { throw new Error(t); });
+        }
+      })
+      .catch(function (e) {
+        document.querySelectorAll("button, input, textarea").forEach(function (el) { el.disabled = false; });
+        say("Nothing was written: " + (e.message || "rig serve isn't running. Press E on the board to start it again."), true);
+      });
+  }
+
+  function arm(status) {
+    var b = document.querySelector('button[data-status="' + status + '"]');
+    if (armed === status) { send(status); return; }
+    document.querySelectorAll(".actions button").forEach(function (x) { x.classList.remove("armed"); });
+    armed = status;
+    b.classList.add("armed");
+    b.scrollIntoView({ block: "nearest" });
+  }
+
+  document.querySelectorAll(".actions button").forEach(function (b) {
+    b.addEventListener("click", function () { send(b.dataset.status); });
+  });
+
+  document.addEventListener("keydown", function (e) {
+    if (e.target.matches("textarea")) {
+      if (e.key === "Escape") e.target.blur();
+      return;
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (/^[1-9]$$/.test(e.key)) {
+      var d = current();
+      var r = d && d.querySelectorAll("input.dot")[Number(e.key) - 1];
+      if (r) { r.checked = true; e.preventDefault(); }
+    } else if (e.key === "a") {
+      arm("approved"); e.preventDefault();
+    } else if (e.key === "w") {
+      arm("rework"); e.preventDefault();
+    } else if (armed && e.key === "Escape") {
+      armed = null;
+      document.querySelectorAll(".actions button").forEach(function (x) { x.classList.remove("armed"); });
+    }
+  }, true);
+})();
+</script>
+$endif$
+</body>
+</html>

@@ -523,6 +523,28 @@ local function pr(t, ui)
   job:wait()
 end
 
+-- Shows the plan, or a review worktree's review plan, as a page in the browser
+-- through the config's view.open, else the system's opener. The page is built
+-- from the Markdown each time (lua/rig/html.lua), so it is never stale.
+local function view(t, ui)
+  local rel = t.review and "review.md" or "plan.md"
+  if not files.read(t.dir, rel) then
+    return ui.fail(("no %s yet in %s"):format(t.review and "review plan" or "plan", t.name or t.dir))
+  end
+  local name = t.name or vim.fs.basename(t.dir)
+  local page, err = require("rig.html").render(t.dir, rel, "rig · " .. name)
+  if not page then return ui.fail(err) end
+  local open = (require("rig.config").get().view or {}).open
+  if open then
+    local ok, open_err = pcall(open, { file = page, title = "rig · " .. name .. " · " .. rel:gsub("%.md$", "") })
+    if not ok then return ui.fail("view.open: " .. tostring(open_err)) end
+    return
+  end
+  local job, open_err = vim.ui.open(page)
+  if not job then return ui.fail(open_err or "couldn't open " .. page) end
+  job:wait()
+end
+
 -- Takes your draft PR out of draft, which asks its reviewers to review it.
 local function ready(t, ui)
   if t.review then return ui.fail("this worktree reviews someone else's PR") end
@@ -614,6 +636,7 @@ end
 
 M.list = {
   { verb = "plan", key = "p", group = "plan", run = plan, desc = "open the plan" },
+  { verb = "view", key = "V", group = "plan", run = view, desc = "read it in the browser" },
   { verb = "update", key = "u", group = "plan", run = update, desc = "pull in the PR's new commits and comments" },
   { verb = "rebase", key = "b", group = "pr", run = rebase, desc = "catch up with its base" },
   { verb = "replan", key = "P", group = "plan", run = replan_board, cli = replan_cli, desc = "rewrite it from the ticket" },

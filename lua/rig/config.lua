@@ -3,6 +3,9 @@
 --   agent   the agent command skills run in (default "claude --permission-mode auto")
 --   review  { open = function(opts) }, how the board opens a code review
 --           (see lua/rig/open.lua); optional
+--   view    { open = function(opts) }, how V shows the plan's page in a browser:
+--           opts.file is the page file, opts.title its title, to find its
+--           window by; optional, without it the system opener shows it
 --   repos   mux session name -> repo, for sessions whose folder is a git repo:
 --     worktrees  a folder: rig makes the repo's worktrees there, and mux gets one
 --                session per worktree through rig's session source (lua/rig/source.lua),
