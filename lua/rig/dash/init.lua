@@ -150,19 +150,19 @@ M.beside = beside
 
 -- One glyph per step state, shared with the caller's pages so all read the same.
 M.glyphs = {
-  done = { "●", "RigDashOk" },
+  done = { "■", "RigDashOk" },
   agent = { "◐", "RigDashAge" },
   you = { "◆", "RigDashYou" },
   fail = { "✕", "RigDashBad" },
-  old = { "○", "RigDashDim" },
+  old = { "▢", "RigDashDim" },
   base = { "◇", "RigDashOk" },
-  todo = { "·", "RigDashDim" },
+  todo = { "□", "RigDashDim" },
 }
 
 M.legend = {
-  { "● done", "RigDashOk" }, { "   " }, { "◐ agent", "RigDashAge" }, { "   " }, { "◆ you", "RigDashYou" }, { "   " },
+  { "■ done", "RigDashOk" }, { "   " }, { "◐ agent", "RigDashAge" }, { "   " }, { "◆ you", "RigDashYou" }, { "   " },
   { "✕ failed", "RigDashBad" }, { "   " }, { "◇ baseline", "RigDashOk" },
-  { "   ○ older commit   · not yet", "RigDashDim" },
+  { "   ▢ older commit   □ not yet", "RigDashDim" },
 }
 
 
@@ -371,7 +371,7 @@ local function explain(item)
   if list then
     local where = at and " " .. at:sub(1, 7) or " an older commit"
     local dist = behind and (", %d commit%s behind HEAD"):format(behind, behind == 1 and "" or "s") or ""
-    table.insert(out, { ("○ %s %s%s%s. Rerun %s."):format(list, list:find(" and ") and "cover" or "covers", where, dist,
+    table.insert(out, { ("▢ %s %s%s%s. Rerun %s."):format(list, list:find(" and ") and "cover" or "covers", where, dist,
       list:find(" and ") and "them" or "it"), "RigDashDim" })
   end
   return out
@@ -552,7 +552,7 @@ local function board_top(items, W)
   local left = vim.list_extend(brand(), {
     { M.glyphs.you[1] .. " " .. n.you .. " your turn", "RigDashYouBold" }, { "   " },
     { M.glyphs.agent[1] .. " " .. n.agent .. " agent working", "RigDashAgeBold" }, { "   " },
-    { M.glyphs.todo[1] .. " " .. n.none .. " idle", "RigDashDim" },
+    { "· " .. n.none .. " idle", "RigDashDim" },
   })
   -- In a narrow window the counts matter more than the repos.
   if chunks_width(left) + width(right) + 2 > W then right = "" end

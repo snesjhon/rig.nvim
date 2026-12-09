@@ -71,7 +71,7 @@ It pushes a rebase when the tests pass, and never pushes a merge. A rebase or me
 
 `rig replan` has the agent reread the ticket and rewrite the plan for where the work stands, at any Status while the agent isn't working. It runs the `replan` skill. When the branch was stacked on a PR (`on`) that has since merged, rig first moves the branch's own commits onto the base that PR merged into, cutting where the branch left the PR's commits, so a squash merge works too. A pushed branch is force-pushed with a lease, and only while its PR is a draft: rig refuses the move once the PR is out of draft. The skill learns the PR merged from `on`. When the move stops on conflicts, rig starts the skill with the rebase in progress, and the skill resolves them first.
 
-The board shows a ticket's steps as a row of glyphs: `●` done, `◐` the agent is on it, `◆` yours, `✕` failed, `○` done at a commit older than HEAD, `·` not yet. Details pins each step to the commit it covers.
+The board shows each worktree's phases in a row, each as its name and a mark per step: `■` done, `◐` the agent is on it, `◆` yours, `✕` failed, `▢` done at a commit older than HEAD, `□` not yet, `◇` baseline only. The phase it's in is tinted. Details pins each step to the commit it covers.
 
 | Step | Done when | Otherwise |
 |---|---|---|

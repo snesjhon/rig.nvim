@@ -810,7 +810,7 @@ local function pin(step, review)
   local name = step.name
   if step.state == "old" then
     if step.failed then return { "✕ " .. name .. " failed", "RigDashBad" } end
-    return { "○ " .. name, "RigDashDim" }
+    return { "▢ " .. name, "RigDashDim" }
   end
   local g = glyphs[step.state] or glyphs.todo
   local note = step.state == "agent" and step.note and step.note ~= "" and " " .. step.note or ""
@@ -1028,7 +1028,7 @@ local function activity(item, log, upto)
   local v = item.verify
   if v and v.time then
     if v.state == "running" then add(v.time, "◐", "RigDashAge", "agent checks started")
-    else add(v.time, v.state == "passed" and "●" or "✕", v.state == "passed" and "RigDashOk" or "RigDashBad",
+    else add(v.time, v.state == "passed" and "■" or "✕", v.state == "passed" and "RigDashOk" or "RigDashBad",
       "agent checks " .. (v.state or "?") .. (v.at and " at " .. short(v.at) or "")) end
     if v.accepted then add(v.accepted_time, "◆", "RigDashYou", "you accepted the failed checks") end
   end
@@ -1037,7 +1037,7 @@ local function activity(item, log, upto)
   if tests and tests.time then
     if tests.state == "building" then add(tests.time, "◐", "RigDashAge", "test kit building")
     elseif tests.state == "baseline" then add(tests.time, "◇", "RigDashOk", "baseline built" .. (tests.baseline and " at " .. short(tests.baseline) or ""))
-    else add(tests.time, "●", "RigDashOk", "test kit ready" .. (tests.at and " at " .. short(tests.at) or "")) end
+    else add(tests.time, "■", "RigDashOk", "test kit ready" .. (tests.at and " at " .. short(tests.at) or "")) end
   end
   if rp and rp.time then add(rp.time, "✎", "Normal", "review plan " .. (rp.status or "") .. (rp.at and " at " .. short(rp.at) or ""))
   elseif item.plan and item.plan.time then add(item.plan.time, "✎", "Normal", "plan " .. (item.plan.status or "written")) end
@@ -1129,7 +1129,7 @@ local function details(item, done, W)
     local right = { { { "ACTIVITY", "RigDashSection" } }, "" }
     vim.list_extend(right, git and activity(item, git.log, upto) or { { { "…", "RigDashDim" } } })
     vim.list_extend(body, dash_ui.beside(left, right, lw, { "│  ", "RigDashBorder" }))
-    return { head = top, body = body, note = { "○ hollow = done at an older commit ", "RigDashDim" } }
+    return { head = top, body = body, note = { "▢ hollow = done at an older commit ", "RigDashDim" } }
   end
   done(page(branches[item.id]))
   vim.system({ "sh", "-c", git_script }, { cwd = item.dir, text = true }, function(r)
