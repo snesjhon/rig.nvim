@@ -419,64 +419,32 @@ local function track_width(g)
 end
 
 -- The item's phases in a row, each in a fixed slot so they line up down the
--- board: a rule for a phase behind it whose steps are all done (dashed when
--- one covers an older commit), a tag with its steps for the phase it's in, and
--- dots for the rest, where a step already done shows through.
+-- board, and each drawn the same way: its name, then a mark per step. The
+-- phase it's in gets its tint, so where it stands reads at a glance.
 local function track(item, g)
   local cur, steps, out, i = current_phase(item, g), item.steps, {}, 0
-  local finished = true
-  for _, s in ipairs(steps) do
-    if s.state ~= "done" then finished = false end
-  end
   for p, ph in ipairs(g.phases) do
-    local w, own = slot_width(ph), {}
+    local here = p == cur
+    local tag = here and ph[2] .. "Tag" or nil
+    table.insert(out, { " " .. ph[1] .. " ", tag or ph[2] })
     for _ = 1, ph[3] do
       i = i + 1
-      table.insert(own, steps[i] or { state = "todo" })
-    end
-    local old, open = false, false
-    for _, s in ipairs(own) do
-      if s.state == "old" then old = true end
-      if s.state ~= "done" and s.state ~= "old" then open = true end
-    end
-    if p < cur and not open then
-      table.insert(out, { string.rep(old and "╍" or "━", w - 1), ph[2] })
-      table.insert(out, { " " })
-    elseif p == cur then
-      local tag = ph[2] .. "Tag"
-      table.insert(out, { " " .. ph[1] .. " ", tag })
-      if finished then
-        table.insert(out, { "✓ ", tag })
+      local state = (steps[i] or {}).state or "todo"
+      local hl
+      if state == "you" then
+        hl = here and tag .. "You" or "RigDashYou"
+      elseif state == "fail" then
+        hl = here and tag .. "Bad" or "RigDashBad"
+      elseif state == "todo" then
+        hl = here and tag .. "Dim" or "RigDashBorder"
+      elseif state == "base" then
+        hl = here and tag or "RigDashOk"
       else
-        for _, s in ipairs(own) do
-          local hl = (s.state == "you" and "You") or (s.state == "fail" and "Bad")
-            or ((s.state == "todo" or s.state == "old") and "Dim") or ""
-          table.insert(out, { (marks[s.state] or "□") .. " ", tag .. hl })
-        end
+        hl = tag or ph[2]
       end
-      local used = width(ph[1]) + 2 + (finished and 2 or 2 * #own)
-      table.insert(out, { string.rep(" ", math.max(w - used, 1)) })
-    else
-      local dots = {}
-      for k = 1, w - 1 do
-        dots[k] = { "·", "RigDashBorder" }
-      end
-      -- A phase passed over with steps not done shows them as □, so a skipped
-      -- test kit doesn't read as finished.
-      local k = 2
-      for _, s in ipairs(own) do
-        if s.state == "fail" then
-          dots[k] = { marks.fail, "RigDashBad" }
-        elseif s.state ~= "todo" then
-          dots[k] = { marks[s.state] or "·", ph[2] }
-        elseif p < cur then
-          dots[k] = { marks.todo, ph[2] }
-        end
-        k = k + 2
-      end
-      vim.list_extend(out, dots)
-      table.insert(out, { " " })
+      table.insert(out, { (marks[state] or marks.todo) .. " ", hl })
     end
+    table.insert(out, { string.rep(" ", math.max(slot_width(ph) - width(ph[1]) - 2 - 2 * ph[3], 1)) })
   end
   return out
 end
