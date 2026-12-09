@@ -316,20 +316,24 @@ function M.menu(title, choices, where)
   popup(title, lines, keys, { footer = (where and "in " .. where .. " · " or "") .. "esc cancels" })
 end
 
--- Most recently active first. Items without a time go last, by name.
-local function newest(a, b)
-  local x, y = a.since or -math.huge, b.since or -math.huge
-  if x ~= y then return x > y end
+-- By name, numbers compared as numbers (IGN-4654 before IGN-17544), so a row
+-- only moves when a worktree comes or goes, never when its state changes.
+local function by_name(a, b)
+  local x, y = a.name:lower(), b.name:lower()
+  local i, j = 1, 1
+  while i <= #x and j <= #y do
+    local dx, dy = x:match("^%d+", i), y:match("^%d+", j)
+    if dx and dy then
+      if tonumber(dx) ~= tonumber(dy) then return tonumber(dx) < tonumber(dy) end
+      i, j = i + #dx, j + #dy
+    else
+      local cx, cy = x:sub(i, i), y:sub(j, j)
+      if cx ~= cy then return cx < cy end
+      i, j = i + 1, j + 1
+    end
+  end
+  if #x - i ~= #y - j then return #x - i < #y - j end
   return a.name < b.name
-end
-
-local turn_order = { you = 1, agent = 2 }
-
--- Your turn first, then the agents', then the rest, each newest first.
-local function by_turn(a, b)
-  local x, y = turn_order[a.turn] or 3, turn_order[b.turn] or 3
-  if x ~= y then return x < y end
-  return newest(a, b)
 end
 
 -- The steps that cover an older commit, as "your review, test kit and agent checks", and the
@@ -494,7 +498,7 @@ local function board(items, groups, sel, W, side)
     if #list > 0 then
       if #lines > 1 and lines[#lines] ~= "" then table.insert(lines, "") end
       table.insert(lines, { { " " }, { g.title, "RigDashSection" } })
-      table.sort(list, by_turn)
+      table.sort(list, by_name)
       for _, item in ipairs(list) do
         local first
         if not item.steps or not g.phases then
