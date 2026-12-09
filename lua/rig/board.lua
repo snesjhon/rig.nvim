@@ -18,7 +18,7 @@ local groups = {
     phases = { { "Plan", "RigPhasePlan", 1 }, { "Build", "RigPhaseBuild", 1 }, { "Review", "RigPhaseReview", 3 },
       { "Verify", "RigPhaseVerify", 2 }, { "Ready", "RigPhaseReady", 1 } } },
   { id = "review", title = "REVIEWS", steps = { "plan", "walk", "kit", "agent", "verdict" },
-    phases = { { "Review", "RigPhaseReview", 2 }, { "Verify", "RigPhaseVerify", 2 }, { "Ready", "RigPhaseReady", 1 } } },
+    phases = { { "Review", "RigPhaseReview", 2 }, { "Verify", "RigPhaseVerify", 2 }, { "Verdict", "RigPhaseReady", 1 } } },
   { id = "other", title = "OTHER" },
 }
 
