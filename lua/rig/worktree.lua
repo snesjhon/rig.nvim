@@ -364,7 +364,8 @@ end
 -- where rig ticket starts it. An agent still open there is cleared first, so
 -- the run works from the files and the PR, not the old conversation. The window
 -- stays put.
-local function run_skill(name, cmd)
+-- With opts.keep, a running claude keeps its conversation (no /clear first).
+local function run_skill(name, cmd, opts)
   local ok, err = cli.ensure(name)
   if not ok then fail(err) end
   local sock = cli.sock(name)
@@ -372,7 +373,7 @@ local function run_skill(name, cmd)
   local fg = vim.tbl_contains(comms, "claude") and "claude" or (comms[1] or "")
   local texts
   if fg == "claude" then
-    texts = { "/clear", cmd }
+    texts = (opts or {}).keep and { cmd } or { "/clear", cmd }
   elseif fg == "zsh" or fg == "bash" or fg == "sh" or fg == "fish" then
     texts = { ("%s -n %s \"%s\""):format(require("rig.config").get().agent, name, cmd) }
   else
@@ -380,7 +381,7 @@ local function run_skill(name, cmd)
   end
   for _, text in ipairs(texts) do
     -- /clear has to finish before claude takes the next prompt.
-    if text == cmd then vim.wait(1000) end
+    if text == cmd and #texts > 1 then vim.wait(1000) end
     local res
     res, err = cli.call(sock, "return require('mux.session').send(...)", text)
     err = err or (res ~= "" and res) or nil
@@ -421,7 +422,8 @@ end
 -- interrupt it; apply always needs pr-open. In a rig review worktree, which has
 -- no plan, it runs unless the review plan is drafting or answering questions. One with `url` takes a PR URL, and
 -- with one it can also start in a worktree with no plan yet, which is idle.
-function M.skill(name, args)
+-- opts goes to run_skill.
+function M.skill(name, args, opts)
   local target, url = args[1], args[2]
   if target and target:match("^https://") then
     url, target = target, nil
@@ -446,7 +448,7 @@ function M.skill(name, args)
       fail(("%s isn't at %s yet (%s)"):format(sname, needs, status and "Status: " .. status or "no plan"))
     end
   end
-  run_skill(sname, s.cmd .. (url and " " .. url or ""))
+  run_skill(sname, s.cmd .. (url and " " .. url or ""), opts)
 end
 
 -- Runs session `def`'s on_stop command in worktree `dir`. Returns its error

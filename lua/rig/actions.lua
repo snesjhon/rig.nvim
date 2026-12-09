@@ -600,6 +600,21 @@ local function park(t, ui)
   ui.ok("parked " .. t.name .. (stop_err and "; on_stop failed: " .. stop_err or ""))
 end
 
+-- Has the agent pick a stopped build or agent review back up from the plan's
+-- Status. It keeps the conversation (no /clear), so the agent still sees why it
+-- stopped.
+local function continue(t, ui)
+  if t.review then return ui.fail("C continues your own tickets; p restarts a review plan") end
+  if t.agent == "working" then return ui.warn("the agent is still on it") end
+  if t.agent == "waiting" then return ui.warn("Claude is asking something; ⏎ answers it") end
+  local s = t.plan.status or ""
+  if not (s == "approved" or s == "agent-review" or s:match("^building")) then
+    return ui.fail(("nothing to continue at %s"):format(s ~= "" and "Status: " .. s or "no plan"))
+  end
+  if not t.skills.continue then return ui.fail(t.name .. " has no continue skill in the rig config") end
+  ui.skill("continue", "continuing the build", { keep = true })
+end
+
 local function apply(t, ui)
   if not t.skills.apply then return ui.fail(t.name .. " has no apply skill in the rig config") end
   ui.skill("apply", "sending your review to the agent")
@@ -650,6 +665,7 @@ M.list = {
   { verb = "update", key = "u", group = "plan", run = update, desc = "pull in the PR's new commits and comments" },
   { verb = "rebase", key = "b", group = "pr", run = rebase, desc = "catch up with its base" },
   { verb = "replan", key = "P", group = "plan", run = replan_board, cli = replan_cli, desc = "rewrite it from the ticket" },
+  { verb = "continue", key = "C", group = "build", run = continue, desc = "continue a stopped build" },
   { verb = "review", key = "r", group = "check", run = review, cli = review_cli, desc = "review the code" },
   { verb = "mark", key = "m", group = "check", run = mark, desc = "mark it reviewed" },
   { verb = "accept", key = "a", group = "check", run = accept, desc = "accept failed agent checks (again to undo)" },
@@ -759,9 +775,9 @@ function cli_ui(t)
       if err then fail(err) end
       if not inside then cli.exec(cmd) end
     end,
-    skill = function(name)
+    skill = function(name, _, opts)
       if not t.name then fail(t.dir .. " is not a worktree session") end
-      require("rig.worktree").skill(name, { t.name })
+      require("rig.worktree").skill(name, { t.name }, opts)
     end,
   }
 end

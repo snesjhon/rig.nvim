@@ -760,7 +760,7 @@ function M.open(opts)
       table.insert(list, { n.key == "⏎" and "<CR>" or n.key, n.label, style = "now", own = true })
     end
     if n.also then table.insert(list, { n.also.key, n.also.label }) end
-    if item and n.key ~= "⏎" then table.insert(list, { "<CR>", "open session" }) end
+    if item and n.key ~= "⏎" and not (n.also and n.also.key == "<CR>") then table.insert(list, { "<CR>", "open session" }) end
     return list
   end
 
@@ -999,7 +999,7 @@ function M.open(opts)
   -- The sections of the key list, in order, by the group each key names.
   local sections = {
     { "start", "Start" }, { "check", "Check the work" }, { "plan", "The plan" },
-    { "pr", "The PR" }, { "tidy", "Tidy up" }, { "tabs", "Tabs and commands" }, { "move", "Get around" },
+    { "build", "The build" }, { "pr", "The PR" }, { "tidy", "Tidy up" }, { "tabs", "Tabs and commands" }, { "move", "Get around" },
   }
 
   -- The key list: every key by what it's for, two sections to a row, then the glyphs.

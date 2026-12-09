@@ -63,6 +63,7 @@ return {
         apply = "/gh-ticket apply",          -- send your review to the agent
         resolve = { "/gh-ticket resolve", needs = "pr-open" }, -- fix the conflicts rig rebase hits
         replan = "/gh-ticket replan",        -- rig replan: reread the ticket, rewrite the plan
+        continue = "/gh-ticket continue",    -- C: pick a stopped build back up
         ["review-plan"] = "/gh-pr-review",   -- plan a review of a teammate's PR
         test = { "/gh-ticket test", needs = "pr-open", key = "t", desc = "build and test" },
       },
@@ -106,6 +107,7 @@ rig plan [name]                   p  open the plan (the review plan when reviewi
 rig update [name]                 u  bring the PR's new commits and comments into the plan (review plan when reviewing)
 rig rebase [name]                 b  bring your PR up to date with its base: rebase and push a draft, merge a ready PR for you to push
 rig replan [name]                 P  reread the ticket and rewrite the plan; a branch stacked on a merged PR moves onto its base first
+rig continue [name]               C  pick a stopped build or agent review back up, keeping the agent's conversation
 rig review [name]                 r  open the code review
 rig mark [name]                   m  mark the code reviewed
 rig accept [name]                 a  accept failed agent checks, so it counts as done (again to undo)

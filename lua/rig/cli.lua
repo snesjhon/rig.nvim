@@ -20,6 +20,8 @@ rig rebase [name]                [b] bring your PR up to date with its base: reb
                                  merge a ready PR for you to push
 rig replan [name]                [P] reread the ticket and rewrite the plan; a branch stacked on a
                                  PR that has merged first moves onto that PR's base
+rig continue [name]              [C] pick a stopped build or agent review back up, keeping the
+                                 agent's conversation
 rig review [name]               [r] open the code review
 rig mark [name]                  [m] mark the code reviewed
 rig accept [name]                [a] accept failed agent checks, so it counts as done (again to undo)
@@ -68,7 +70,7 @@ local function dispatch(args)
   local worktree = require("rig.worktree")
   if cmd == "dash" then return worktree.dash(args) end
   if cmd == "serve" then return require("rig.serve").run(args) end
-  -- The board's actions (lua/rig/actions.lua): new, ticket, adopt, review, plan, update, rebase, replan, mark, accept, pr, ready, park, rm.
+  -- The board's actions (lua/rig/actions.lua): new, ticket, adopt, review, plan, update, rebase, replan, continue, mark, accept, pr, ready, park, rm.
   local action = require("rig.actions").command(cmd)
   if action then return require("rig.actions").cli(action, args) end
   -- revise is the old name of apply, kept so existing scripts and habits work.

@@ -375,8 +375,8 @@ local ticket_next = {
   ["new comments"] = { key = "u", label = "answer the comments", why = "Teammates commented since the agent last read the PR. u has the agent respond." },
   ["build the test kit"] = { key = "t", label = "build the test kit", step = "test kit", why = "You reviewed the code. The test kit comes next." },
   ["mark ready"] = { key = "y", label = "mark ready", step = "ready", why = "Reviewed and tested. y takes the PR out of draft." },
-  ["test kit stopped"] = { key = "⏎", label = "see why the test kit stopped", step = "test kit", why = "The agent stopped before the test kit was ready." },
-  ["agent checks stopped"] = { key = "⏎", label = "see why the agent checks stopped", step = "agent checks", why = "The agent stopped before its checks finished." },
+  ["test kit stopped"] = { skill = "test", label = "rebuild the test kit", step = "test kit", why = "The agent stopped before the test kit was ready." },
+  ["agent checks stopped"] = { skill = "verify", label = "rerun the agent checks", step = "agent checks", why = "The agent stopped before its checks finished." },
 }
 
 local review_next = {
@@ -399,18 +399,27 @@ local function next_action(item)
     n = { key = "⏎", label = "answer Claude", why = "Claude is waiting on you" .. (item.agent_info and item.agent_info.message and ": " .. item.agent_info.message or ".") }
   elseif not n and (bare:match("^stopped: ") or bare:match("^session down: ")) then
     local s = item.stage or ""
-    n = { key = "⏎", label = "see why it stopped", step = s == "agent-review" and "agent review" or "build", why = "The agent stopped partway through. Jump in to see why." }
+    n = { key = "C", label = "continue", step = s == "agent-review" and "agent review" or "build",
+      why = "The agent stopped partway through. ⏎ shows why, C picks it back up.", needs = "continue" }
   elseif not n and bare:match("^plan stopped") then
     n = { key = "p", label = "restart the review plan", step = "review plan", why = "The review plan stopped partway. p restarts it." }
   end
   n = n or { key = "⏎" }
+  local skills = item.skills or {}
   local key = n.key
-  if bare == "build the test kit" and item.skills and item.skills.test and item.skills.test.key then key = item.skills.test.key end
+  if bare == "build the test kit" and skills.test and skills.test.key then key = skills.test.key end
+  -- A stopped step restarts on its skill's key, or C, when the repo has that skill;
+  -- without one, jumping in is all that's left.
+  local stopped = n.skill or n.needs or bare:match("^plan stopped")
+  if n.skill then key = skills[n.skill] and skills[n.skill].key end
+  if n.needs and not skills[n.needs] then key = nil end
+  if stopped and not key then key, n = "⏎", vim.tbl_extend("force", n, { label = "see why it stopped" }) end
   for _, step in ipairs(item.steps or {}) do
     if step.name == n.step then step.state = "you" end
   end
   -- Failed agent checks don't hold up the next step, but a can accept them.
   local also = reason:match(", checks failed$") and { key = "a", label = "accept the failed checks" } or nil
+  if stopped and key ~= "⏎" then also = { key = "<CR>", label = "see why" } end
   -- Before approving, the baseline skill can show today's behavior to decide with.
   local baseline = item.skills and item.skills.baseline
   if bare == "plan ready" and baseline and baseline.key and (item.tests or {}).state ~= "baseline" then
