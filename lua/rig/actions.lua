@@ -507,13 +507,13 @@ local function accept(t, ui)
   local v = M.verify(t.dir)
   if v and v.accepted then
     os.remove(files.path(t.dir, "verify-accepted"))
-    return ui.ok("took back accepting the failed verify")
+    return ui.ok("took back accepting the failed checks")
   end
-  if not (v and v.state == "failed" and v.at) then return ui.fail("no failed verify to accept") end
+  if not (v and v.state == "failed" and v.at) then return ui.fail("no failed checks to accept") end
   if not pcall(files.write, t.dir, "verify-accepted", v.at .. "\n") then
-    return ui.fail("couldn't accept the verify for " .. (t.name or t.dir))
+    return ui.fail("couldn't accept the checks for " .. (t.name or t.dir))
   end
-  ui.ok(("accepted the failed verify at %s"):format(v.at:sub(1, 11)))
+  ui.ok(("accepted the failed checks at %s"):format(v.at:sub(1, 11)))
 end
 
 local function pr(t, ui)
@@ -652,7 +652,7 @@ M.list = {
   { verb = "replan", key = "P", group = "plan", run = replan_board, cli = replan_cli, desc = "rewrite it from the ticket" },
   { verb = "review", key = "r", group = "check", run = review, cli = review_cli, desc = "review the code" },
   { verb = "mark", key = "m", group = "check", run = mark, desc = "mark it reviewed" },
-  { verb = "accept", key = "a", group = "check", run = accept, desc = "accept a failed verify (again to undo)" },
+  { verb = "accept", key = "a", group = "check", run = accept, desc = "accept failed agent checks (again to undo)" },
   { verb = "pr", key = "o", group = "pr", run = pr, desc = "open in the browser" },
   { verb = "ready", key = "y", group = "pr", run = ready, desc = "mark ready for review" },
   { verb = "apply", key = "s", group = "check", run = apply, skill = true, desc = "send my review to the agent" },

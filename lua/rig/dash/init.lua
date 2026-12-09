@@ -304,7 +304,7 @@ local function by_turn(a, b)
   return newest(a, b)
 end
 
--- The steps that cover an older commit, as "you, tests and verify", and the
+-- The steps that cover an older commit, as "your review, test kit and agent checks", and the
 -- commit and distance of the newest of them.
 local function stale(item)
   local names, at, behind = {}, nil, nil

@@ -22,7 +22,7 @@ rig replan [name]                [P] reread the ticket and rewrite the plan; a b
                                  PR that has merged first moves onto that PR's base
 rig review [name]               [r] open the code review
 rig mark [name]                  [m] mark the code reviewed
-rig accept [name]                [a] accept a failed verify, so it counts as done (again to undo)
+rig accept [name]                [a] accept failed agent checks, so it counts as done (again to undo)
 rig pr [name]                    [o] open the PR in the browser
 rig ready [name]                 [y] mark your draft PR ready for review
 rig apply [name]                 [s] send your review to the agent

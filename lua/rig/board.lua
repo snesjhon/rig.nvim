@@ -12,8 +12,8 @@ local M = {}
 
 -- The board's sections, each with its step columns, in pipeline order.
 local groups = {
-  { id = "ticket", title = "TICKETS", steps = { "plan", "build", "self", "push", "you", "tests", "verify", "ready" } },
-  { id = "review", title = "REVIEWS", steps = { "plan", "walk", "tests", "verify", "you" } },
+  { id = "ticket", title = "TICKETS", steps = { "plan", "build", "agent review", "push", "your review", "test kit", "agent checks", "ready" } },
+  { id = "review", title = "REVIEWS", steps = { "review plan", "walk", "test kit", "agent checks", "your verdict" } },
   { id = "other", title = "OTHER" },
 }
 
@@ -143,14 +143,14 @@ local function pr_info(url, dir, landed)
   return prs[url]
 end
 
--- What a verify result for commit `head` adds to the reason: ", verified",
--- ", verify accepted" or ", verify failed". Nothing when there is none for
+-- What the agent checks' result for commit `head` adds to the reason:
+-- ", checks passed", ", failed checks accepted" or ", checks failed". Nothing when there is none for
 -- that commit.
 local function verified(t, head)
   local v = t.verify
   if not (v and v.at and head and head:sub(1, #v.at) == v.at) then return "" end
-  if v.accepted then return ", verify accepted" end
-  return ({ passed = ", verified", failed = ", verify failed" })[v.state] or ""
+  if v.accepted then return ", failed checks accepted" end
+  return ({ passed = ", checks passed", failed = ", checks failed" })[v.state] or ""
 end
 
 local function verifying(t) return t.verify and t.verify.state == "running" end
@@ -158,7 +158,7 @@ local function verifying(t) return t.verify and t.verify.state == "running" end
 local same_commit = actions.same_commit
 
 -- Whose turn it is, a few words on why, and since when. Once the PR is open
--- the steps are: review code (or test, when the kit covers HEAD), build tests
+-- the steps are: review code (or check the kit, when it covers HEAD), build the test kit
 -- (when the repo has a test skill), mark ready, then the teammates' review.
 local function turn(t)
   local s, a = t.plan.status, t.agent
@@ -166,7 +166,7 @@ local function turn(t)
   local building_tests = tests.state == "building"
   if a and a.state == "waiting" then return "you", a.message or "asking", a.time end
   if a and a.state == "working" then
-    return "agent", building_tests and "building tests" or verifying(t) and "verifying" or s or "working", a.time
+    return "agent", building_tests and "building the test kit" or verifying(t) and "agent checking" or s or "working", a.time
   end
   if s == "planning" then return "you", "plan ready", t.plan.time end
   if s == "rework" then return "agent", "reworking plan", t.plan.time end
@@ -179,23 +179,23 @@ local function turn(t)
       -- Without the Claude hook there is no agent state, so it counts as
       -- working until the session goes down or the hook says Claude stopped.
       if not t.running or (a and a.state == "idle") then
-        if building_tests then return "you", "tests stopped", tests.time end
-        return "you", "verify stopped", t.verify.time
+        if building_tests then return "you", "test kit stopped", tests.time end
+        return "you", "agent checks stopped", t.verify.time
       end
-      if building_tests then return "agent", "building tests", tests.time end
-      return "agent", "verifying", t.verify.time
+      if building_tests then return "agent", "building the test kit", tests.time end
+      return "agent", "agent checking", t.verify.time
     end
     -- rig never pushes a merge to a PR out of draft, so it waits on you.
     if t.merge and t.unpushed > 0 then return "you", "push the merge", t.commit_time end
     local tested = same_commit(t.head, tests.at)
     if t.head and t.head ~= t.reviewed then
-      return "you", (tested and "test" or "review code") .. verified(t, t.head), t.commit_time
+      return "you", (tested and "check the kit" or "review code") .. verified(t, t.head), t.commit_time
     end
     if t.pr and t.pr.teammate and t.pr.teammate > (from_iso(t.plan.comments) or t.commit_time or 0) then
       return "you", "new comments", t.pr.teammate
     end
     if t.pr and t.pr.draft then
-      if t.skills and t.skills.test and not tested then return "you", "build tests", t.reviewed_time end
+      if t.skills and t.skills.test and not tested then return "you", "build the test kit", t.reviewed_time end
       return "you", "mark ready" .. verified(t, t.head), t.reviewed_time
     end
     if t.pr and t.pr.decision == "APPROVED" then return nil, "approved", nil end
@@ -208,7 +208,7 @@ local read_review_plan = actions.review_plan
 
 -- The same for a worktree reviewing someone else's PR (rig review). A review
 -- goes: to review (p), writing plan, read plan (p, then r to walk the code),
--- building tests (t), test, then you submit and it waits on the author until
+-- building the test kit (t), check the kit, then you submit and it waits on the author until
 -- new commits or comments, which u brings into the plan as its next round. The reason names the step, so it says what to do.
 local function review_turn(t)
   local info, a, plan = t.pr or {}, t.agent, t.review_plan
@@ -217,15 +217,15 @@ local function review_turn(t)
   local busy = plan and (plan.status == "drafting" or plan.status == "ask")
   local building = plan and plan.tests == "building"
   local doing = busy and (plan.status == "ask" and "answering" or "writing plan")
-    or building and "building tests" or verifying(t) and "verifying" or "writing plan"
+    or building and "building the test kit" or verifying(t) and "agent checking" or "writing plan"
   if a and a.state == "working" then return "agent", doing, a.time end
   if busy or building or verifying(t) then
     -- Without the Claude hook there is no agent state, so drafting counts as
     -- working until the session goes down or the hook says Claude stopped.
     if not t.running or (a and a.state == "idle") then
       if busy then return "you", "plan stopped: " .. plan.status, plan.time end
-      if building then return "you", "tests stopped", plan.tests_time end
-      return "you", "verify stopped", t.verify.time
+      if building then return "you", "test kit stopped", plan.tests_time end
+      return "you", "agent checks stopped", t.verify.time
     end
     return "agent", doing, busy and plan.time or building and plan.tests_time or t.verify.time
   end
@@ -238,7 +238,7 @@ local function review_turn(t)
   local head = info.head or t.head
   if t.reviewed == "" or not same_commit(head, t.reviewed) then
     if plan and plan.status == "ready" and same_commit(head, plan.at) then
-      if same_commit(head, plan.tests_at) then return "you", "test" .. verified(t, head), plan.tests_time end
+      if same_commit(head, plan.tests_at) then return "you", "check the kit" .. verified(t, head), plan.tests_time end
       return "you", "read plan", plan.time
     end
     if t.reviewed == "" then return "you", "to review", t.created end
@@ -258,13 +258,13 @@ end
 
 local function verify_step(item, head)
   local v = item.verify
-  if not v then return { name = "verify", state = "todo", note = "not run" } end
-  if v.state == "running" then return { name = "verify", state = "agent", note = "running" } end
+  if not v then return { name = "agent checks", state = "todo", note = "not run" } end
+  if v.state == "running" then return { name = "agent checks", state = "agent", note = "running" } end
   local note = v.accepted and "failed, you accepted it" or v.state or "?"
   if v.at and same_commit(head, v.at) then
-    return { name = "verify", state = (v.state == "passed" or v.accepted) and "done" or "fail", at = v.at, note = note }
+    return { name = "agent checks", state = (v.state == "passed" or v.accepted) and "done" or "fail", at = v.at, note = note }
   end
-  return { name = "verify", state = "old", at = v.at, failed = v.state == "failed" and not v.accepted, note = note .. " on an older commit" }
+  return { name = "agent checks", state = "old", at = v.at, failed = v.state == "failed" and not v.accepted, note = note .. " on an older commit" }
 end
 
 -- Your own ticket's steps, in the order it goes through them.
@@ -289,9 +289,9 @@ local function ticket_steps(item)
     add({ name = "build", state = "todo", note = "after the plan is approved" })
   end
   if s == "agent-review" then
-    add({ name = "self", state = "agent", note = "running" })
+    add({ name = "agent review", state = "agent", note = "running" })
   else
-    add(piece("self", head, plan.agent_review, "runs after the build"))
+    add(piece("agent review", head, plan.agent_review, "runs after the build"))
   end
   if not item.pr then
     add({ name = "push", state = "todo", note = "no PR yet" })
@@ -301,15 +301,15 @@ local function ticket_steps(item)
   else
     add({ name = "push", state = "done" })
   end
-  add(piece("you", head, item.reviewed ~= "" and item.reviewed or nil, "r reviews, m marks"))
+  add(piece("your review", head, item.reviewed ~= "" and item.reviewed or nil, "r reviews, m marks"))
   local tests = item.tests or {}
   if tests.state == "building" then
-    add({ name = "tests", state = "agent", note = "building" })
+    add({ name = "test kit", state = "agent", note = "building" })
   elseif tests.state == "baseline" then
     -- A baseline shows the base, not the change, so it gets its own mark instead of done.
-    add({ name = "tests", state = "base", at = tests.baseline, note = "today's behavior only; t adds the change's checks" })
+    add({ name = "test kit", state = "base", at = tests.baseline, note = "today's behavior only; t adds the change's checks" })
   else
-    add(piece("tests", head, tests.at, "t builds them"))
+    add(piece("test kit", head, tests.at, "t builds it"))
   end
   add(verify_step(item, head))
   if not info.number then
@@ -328,18 +328,18 @@ local function review_steps(item)
   local head = info.head or item.head
   local steps = {}
   if rp.status == "drafting" or rp.status == "ask" then
-    table.insert(steps, { name = "plan", state = "agent", note = rp.status == "ask" and "answering" or "writing" })
+    table.insert(steps, { name = "review plan", state = "agent", note = rp.status == "ask" and "answering" or "writing" })
   else
-    table.insert(steps, piece("plan", head, rp.at, rp.at and "u updates it" or "p writes it"))
+    table.insert(steps, piece("review plan", head, rp.at, rp.at and "u updates it" or "p writes it"))
   end
   table.insert(steps, piece("walk", head, rp.walk_at, "comes with the plan"))
   if rp.tests == "building" then
-    table.insert(steps, { name = "tests", state = "agent", note = "building" })
+    table.insert(steps, { name = "test kit", state = "agent", note = "building" })
   else
-    table.insert(steps, piece("tests", head, rp.tests_at, "t builds them"))
+    table.insert(steps, piece("test kit", head, rp.tests_at, "t builds it"))
   end
   table.insert(steps, verify_step(item, head))
-  table.insert(steps, piece("you", head, item.reviewed ~= "" and item.reviewed or nil, "r reviews, m marks"))
+  table.insert(steps, piece("your verdict", head, item.reviewed ~= "" and item.reviewed or nil, "r reviews, m marks"))
   return steps
 end
 
@@ -348,49 +348,49 @@ end
 -- on you. A key of "⏎" means jumping into the session.
 local ticket_next = {
   ["plan ready"] = { key = "p", label = "approve the plan", step = "plan", why = "The agent wrote a plan and waits for you to approve it." },
-  ["review code"] = { key = "r", label = "review the code", step = "you", why = "The branch has commits you haven't reviewed. r opens the review, m marks it done." },
-  test = { key = "⏎", label = "work through the tests", step = "you", why = "The test kit covers HEAD. Work through test.md, then m marks the code reviewed." },
+  ["review code"] = { key = "r", label = "review the code", step = "your review", why = "The branch has commits you haven't reviewed. r opens the review, m marks it done." },
+  ["check the kit"] = { key = "⏎", label = "work through the test kit", step = "your review", why = "The test kit covers HEAD. Work through test.md, then m marks the code reviewed." },
   ["push the merge"] = { key = "git push", label = "in the session", step = "push",
     why = "rig merged the base into this ready PR and left it for you to push, since reviewers may be reading its commits." },
   ["new comments"] = { key = "u", label = "answer the comments", why = "Teammates commented since the agent last read the PR. u has the agent respond." },
-  ["build tests"] = { key = "t", label = "build the tests", step = "tests", why = "You reviewed the code. The test kit comes next." },
+  ["build the test kit"] = { key = "t", label = "build the test kit", step = "test kit", why = "You reviewed the code. The test kit comes next." },
   ["mark ready"] = { key = "y", label = "mark ready", step = "ready", why = "Reviewed and tested. y takes the PR out of draft." },
-  ["tests stopped"] = { key = "⏎", label = "see why tests stopped", step = "tests", why = "The agent stopped before the test kit was ready." },
-  ["verify stopped"] = { key = "⏎", label = "see why verify stopped", step = "verify", why = "The agent stopped before verify finished." },
+  ["test kit stopped"] = { key = "⏎", label = "see why the test kit stopped", step = "test kit", why = "The agent stopped before the test kit was ready." },
+  ["agent checks stopped"] = { key = "⏎", label = "see why the agent checks stopped", step = "agent checks", why = "The agent stopped before its checks finished." },
 }
 
 local review_next = {
-  ["to review"] = { key = "p", label = "write the review plan", step = "plan", why = "No review plan yet. p has the agent write one." },
-  ["read plan"] = { key = "p", label = "read the plan", step = "you", why = "The review plan covers the PR's newest commit. p opens it, r walks the code." },
-  test = { key = "⏎", label = "work through the tests", step = "you", why = "The test kit covers the PR's newest commit. Work through test.md." },
+  ["to review"] = { key = "p", label = "write the review plan", step = "review plan", why = "No review plan yet. p has the agent write one." },
+  ["read plan"] = { key = "p", label = "read the plan", step = "your verdict", why = "The review plan covers the PR's newest commit. p opens it, r walks the code." },
+  ["check the kit"] = { key = "⏎", label = "work through the test kit", step = "your verdict", why = "The test kit covers the PR's newest commit. Work through test.md." },
   ["new commits"] = { key = "u", label = "start the next round", why = "The author pushed since your last review. u starts the next round." },
   ["new replies"] = { key = "u", label = "start the next round", why = "The author replied since the plan's last round. u starts the next round." },
-  ["tests stopped"] = ticket_next["tests stopped"],
-  ["verify stopped"] = ticket_next["verify stopped"],
+  ["test kit stopped"] = ticket_next["test kit stopped"],
+  ["agent checks stopped"] = ticket_next["agent checks stopped"],
 }
 
 -- item.next: { text, key, label, why }, and the matching step marked as yours.
 local function next_action(item)
   local reason = item.reason or ""
   if item.turn ~= "you" then return { text = reason } end
-  local bare = reason:gsub(", verif.*$", "")
+  local bare = reason:gsub(", checks %a+$", ""):gsub(", failed checks accepted$", "")
   local n = (item.review and review_next or ticket_next)[bare]
   if not n and item.agent == "waiting" then
     n = { key = "⏎", label = "answer Claude", why = "Claude is waiting on you" .. (item.agent_info and item.agent_info.message and ": " .. item.agent_info.message or ".") }
   elseif not n and (bare:match("^stopped: ") or bare:match("^session down: ")) then
     local s = item.stage or ""
-    n = { key = "⏎", label = "see why it stopped", step = s == "agent-review" and "self" or "build", why = "The agent stopped partway through. Jump in to see why." }
+    n = { key = "⏎", label = "see why it stopped", step = s == "agent-review" and "agent review" or "build", why = "The agent stopped partway through. Jump in to see why." }
   elseif not n and bare:match("^plan stopped") then
-    n = { key = "p", label = "restart the review plan", step = "plan", why = "The review plan stopped partway. p restarts it." }
+    n = { key = "p", label = "restart the review plan", step = "review plan", why = "The review plan stopped partway. p restarts it." }
   end
   n = n or { key = "⏎" }
   local key = n.key
-  if bare == "build tests" and item.skills and item.skills.test and item.skills.test.key then key = item.skills.test.key end
+  if bare == "build the test kit" and item.skills and item.skills.test and item.skills.test.key then key = item.skills.test.key end
   for _, step in ipairs(item.steps or {}) do
     if step.name == n.step then step.state = "you" end
   end
-  -- A failed verify doesn't hold up the next step, but a can accept it.
-  local also = reason:match(", verify failed$") and { key = "a", label = "accept the failed verify" } or nil
+  -- Failed agent checks don't hold up the next step, but a can accept them.
+  local also = reason:match(", checks failed$") and { key = "a", label = "accept the failed checks" } or nil
   -- Before approving, the baseline skill can show today's behavior to decide with.
   local baseline = item.skills and item.skills.baseline
   if bare == "plan ready" and baseline and baseline.key and (item.tests or {}).state ~= "baseline" then
@@ -747,7 +747,7 @@ local function plural(n, word) return ("%d %s%s"):format(n, word, n == 1 and "" 
 -- A step as a pin on the commit it covers. One at an older commit shows what
 -- it was there: failed, or done.
 local function pin(step, review)
-  local name = step.name == "you" and "your review" or step.name
+  local name = step.name
   if step.state == "old" then
     if step.failed then return { "✕ " .. name .. " failed", "RigDashBad" } end
     return { "○ " .. name, "RigDashDim" }
@@ -902,7 +902,7 @@ local function coverage(item)
       text = s.note or "not yet"
     end
     table.insert(out, {
-      { g[1] .. "  ", g[2] }, { dash_ui.pad(s.name == "you" and "your review" or s.name, 14), "RigDashBold" },
+      { g[1] .. "  ", g[2] }, { dash_ui.pad(s.name, 14), "RigDashBold" },
       { text, s.state == "fail" and "RigDashBad" or "Normal" },
     })
   end
@@ -948,10 +948,10 @@ local function activity(item, log, upto)
   if item.reviewed ~= "" then add(item.reviewed_time, "◆", "RigDashYou", "you marked the code reviewed at " .. short(item.reviewed)) end
   local v = item.verify
   if v and v.time then
-    if v.state == "running" then add(v.time, "◐", "RigDashAge", "verify started")
+    if v.state == "running" then add(v.time, "◐", "RigDashAge", "agent checks started")
     else add(v.time, v.state == "passed" and "●" or "✕", v.state == "passed" and "RigDashOk" or "RigDashBad",
-      "verify " .. (v.state or "?") .. (v.at and " at " .. short(v.at) or "")) end
-    if v.accepted then add(v.accepted_time, "◆", "RigDashYou", "you accepted the failed verify") end
+      "agent checks " .. (v.state or "?") .. (v.at and " at " .. short(v.at) or "")) end
+    if v.accepted then add(v.accepted_time, "◆", "RigDashYou", "you accepted the failed checks") end
   end
   local rp = item.review_plan
   local tests = rp and { state = rp.tests, at = rp.tests_at, time = rp.tests_time } or item.tests

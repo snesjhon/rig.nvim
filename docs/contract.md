@@ -43,8 +43,8 @@ rig reads them from the plan when there is no `agent.md`, for plans written befo
 | `rework` | plan | the agent's: it is reworking the plan from your answers |
 | `approved` | build | the agent's |
 | `building` (any text after it, like `building 2/3`) | build | the agent's |
-| `agent-review` | self | the agent's: it is reviewing its own code |
-| `pr-open` | push to ready | yours: review code (or test, once the kit covers HEAD), then build tests when the repo has a test skill, then mark the draft ready (`y`); after that, yours again on new teammate comments |
+| `agent-review` | agent review | the agent's: it is reviewing its own code |
+| `pr-open` | push to ready | yours: review code (or check the kit, once it covers HEAD), then build the test kit when the repo has a test skill, then mark the draft ready (`y`); after that, yours again on new teammate comments |
 
 `PR` is the pull request's URL, once there is one. `Agent review` names the commit the agent's own code review last covered; the skill writes it when the review and its fixes are committed. Each round of changes on an open PR (apply, respond, rebase, merge) gets its own file, `rounds/NN-<kind>.md`, so `plan.md` only shows the work as it stands now. The plan links every round in a list, and Status stays in the plan:
 
@@ -75,11 +75,11 @@ The board shows a ticket's steps as a row of glyphs: `●` done, `◐` the agent
 |---|---|---|
 | plan | Status is past `planning` and `rework` | ready to approve (`p`), or reworking |
 | build | Status is past `building` | the text after `building`, such as `phase 2/3` |
-| self | `Agent review` covers HEAD | `running` while Status is `agent-review` |
+| agent review | `Agent review` covers HEAD | `running` while Status is `agent-review` |
 | push | the branch has no commits the PR lacks | push them (`git push`) |
-| you | your mark (`m`) covers HEAD | `r` reviews, `m` marks |
-| tests | `test.md` is ready at HEAD | `t` builds them |
-| verify | `verify.md` passed at HEAD, or failed and you accepted it (`a`) | |
+| your review | your mark (`m`) covers HEAD | `r` reviews, `m` marks |
+| test kit | `test.md` is ready at HEAD | `t` builds it |
+| agent checks | `verify.md` passed at HEAD, or failed and you accepted it (`a`) | |
 | ready | the PR is out of draft | |
 
 Skills with `needs = "pr-open"` (and `apply`) run only at `pr-open`, so rig never types into an agent that is still working. In a `rig review` worktree, which has no plan, they run unless `review.md` says `Status: drafting` or `ask`.
@@ -106,7 +106,7 @@ Tests: <building | baseline (at <commit>) | ready (at <commit>)>
 
 The test skill writes `Tests: building` when it starts and `Tests: ready (at <commit>)` once the checks cover that commit.
 
-A baseline skill (optional, usually `needs = "planning"`) builds a kit of today's behavior before the plan is approved, so you can see the problem and answer the plan's decisions. It writes `Tests: baseline (at <base commit>)`. The board offers its key next to approving the plan, and shows the tests step as not done, since a baseline covers the base and not the change. The test skill later adds the change's checks to the same `test.md` and keeps the baseline's. The board reads it in ticket and review worktrees. In a `rig review` worktree, rig falls back to a `Tests` line in `review.md` when there is no `test.md`.
+A baseline skill (optional, usually `needs = "planning"`) builds a kit of today's behavior before the plan is approved, so you can see the problem and answer the plan's decisions. It writes `Tests: baseline (at <base commit>)`. The board offers its key next to approving the plan, and shows the test kit step as not done, since a baseline covers the base and not the change. The test skill later adds the change's checks to the same `test.md` and keeps the baseline's. The board reads it in ticket and review worktrees. In a `rig review` worktree, rig falls back to a `Tests` line in `review.md` when there is no `test.md`.
 
 ### verify.md (verify skill, optional)
 
@@ -116,20 +116,20 @@ The result of the agent checking the change itself in the running app, so you on
 Verify: <running | passed | failed> (at <commit>)
 ```
 
-The skill writes `Verify: running` when it starts and `passed` or `failed` with the commit it checked as its last edit. The rest of the file is the skill's, such as what it checked and what it couldn't. The board shows `verifying` while it runs, adds `verified` or `verify failed` to the step when the result is for the newest commit (`review code, verified`, `test, verify failed`), and lists an older result as older. A new result ends parking.
+The skill writes `Verify: running` when it starts and `passed` or `failed` with the commit it checked as its last edit. The rest of the file is the skill's, such as what it checked and what it couldn't. The board shows it as the agent checks step: `agent checking` while it runs, then `checks passed` or `checks failed` added to the reason when the result is for the newest commit (`review code, checks passed`, `check the kit, checks failed`), and an older result as older. A new result ends parking.
 
-When verify fails but you're fine with it, `a` (`rig accept`) writes the commit it checked to `.rig/verify-accepted`. The board then shows the step as done and the reason as `verify accepted`. It holds only for that result: a new verify at another commit needs its own. `a` again takes it back.
+When the agent checks fail but you're fine with it, `a` (`rig accept`) writes the commit it checked to `.rig/verify-accepted`. The board then shows the step as done and the reason as `failed checks accepted`. It holds only for that result: a new run at another commit needs its own. `a` again takes it back.
 
-In a `rig review` worktree, the board reads the `Status`, `Round` and `Tests` lines, with `walkthrough.json`'s `head`, to show each step (plan, walk, tests, verify, you) as current or not for the PR's newest commit, and to name what waits on you:
+In a `rig review` worktree, the board reads the `Status`, `Round` and `Tests` lines, with `walkthrough.json`'s `head`, to show each step (review plan, walk, test kit, agent checks, your verdict) as current or not for the PR's newest commit, and to name what waits on you:
 
 | Step | Whose turn | Key |
 |---|---|---|
 | to review | yours: no plan yet | `p` starts the plan |
 | writing plan, answering | the agent's | |
 | read plan | yours: the plan is current | `p` opens it, `r` walks the code |
-| building tests | the agent's | `t` (the test skill's key) |
-| verifying | the agent's | |
-| test | yours: the test kit is current | |
+| building the test kit | the agent's | `t` (the test skill's key) |
+| agent checking | the agent's | |
+| check the kit | yours: the test kit is current | |
 | waiting on author | nobody's: you submitted a review of the newest commit | |
 | new commits, new replies | yours | `p` starts the next round |
 

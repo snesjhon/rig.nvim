@@ -3,7 +3,7 @@
 Run several coding tasks side by side from Neovim: one git worktree, terminal session, and agent per task, and a board that shows whose turn each one is.
 
 - **Worktrees.** `rig ticket ABC-123` makes a worktree and session for the ticket and starts your agent skill in it. `rig review <PR URL>` does the same for a teammate's PR, without an agent.
-- **Board.** `rig dash` lists every worktree with its steps (plan, build, self-review, push, your review, tests, verify, ready), what waits on you and the key that does it. Space opens the selected one's page: its commits, each step pinned to the commit it covers so work done on an older commit stands out, the steps as they stand at HEAD, and recent activity. The key bar shows only the keys for the selected worktree's next step, n starts a new ticket, review, adopted PR or plain worktree, and ? lists every key by what it's for.
+- **Board.** `rig dash` lists every worktree with its steps (plan, build, agent review, push, your review, test kit, agent checks, ready), what waits on you and the key that does it. Space opens the selected one's page: its commits, each step pinned to the commit it covers so work done on an older commit stands out, the steps as they stand at HEAD, and recent activity. The key bar shows only the keys for the selected worktree's next step, n starts a new ticket, review, adopted PR or plain worktree, and ? lists every key by what it's for.
 
 Sessions come from [mux](https://github.com/snesjhon/mux.nvim), which rig builds on: each worktree gets its own mux session through rig's session source.
 
@@ -108,7 +108,7 @@ rig rebase [name]                 b  bring your PR up to date with its base: reb
 rig replan [name]                 P  reread the ticket and rewrite the plan; a branch stacked on a merged PR moves onto its base first
 rig review [name]                 r  open the code review
 rig mark [name]                   m  mark the code reviewed
-rig accept [name]                 a  accept a failed verify, so it counts as done (again to undo)
+rig accept [name]                 a  accept failed agent checks, so it counts as done (again to undo)
 rig pr [name]                     o  open the PR in the browser
 rig ready [name]                  y  mark your draft PR ready for review
 rig apply [name]                  s  send your review to the agent
