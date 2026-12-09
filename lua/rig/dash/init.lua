@@ -485,7 +485,8 @@ local function board(items, groups, sel, W, side)
     trackw = math.max(trackw, track_width(g))
   end
   namew = math.min(namew, 30)
-  local listw = side and math.min(W, 1 + namew + 2 + trackw + 2) or W
+  -- The list takes what the side panel, at most 64 wide, leaves.
+  local listw = side and math.min(W, math.max(1 + namew + 2 + trackw + 2, W - 64)) or W
 
   local lines, pos, order, selrows = { "" }, {}, {}, nil
   for _, g in ipairs(groups) do
@@ -572,9 +573,11 @@ local function board_top(items, W)
 end
 
 -- Opens the dashboard in its own tab. opts:
---   groups   the board's sections, a list of { id, title, steps }, where steps
---            names each step column. Items whose group isn't listed go in the
---            last one; a group without steps lists its items as idle
+--   groups   the board's sections, a list of { id, title, steps, phases },
+--            where steps names each step and phases groups them as
+--            { name, highlight group, step count }. Items whose group isn't
+--            listed go in the last one; a group without phases lists its
+--            items as idle
 --   items    function(dash) returning the items, each with
 --              id, name     unique id and the name shown
 --              group        the id of its section
@@ -587,7 +590,9 @@ end
 --                           that is behind HEAD
 --              next         { text, key, why }: what waits on you, the key
 --                           that does it, and a sentence on why
---              title        the PR's title, shown beside the name
+--              title        the PR's title, shown under the name
+--              flags        list of { text, highlight group } for what the
+--                           phase track can't show, after the age
 --              since        when it got there, in seconds since the epoch
 --              repo         the repo it belongs to, named in the top bar
 --              fetched      when its details last came from the server
@@ -600,6 +605,10 @@ end
 --            are lines (strings or lists of { text, highlight group } chunks)
 --            and note a line for the right of the key bar. It may call done
 --            again as it has more to show
+--   side     function(item, width) returning the lines of the panel beside
+--            the board for the selected item. The panel shows when the
+--            window is wide enough; without it, the explanation goes under
+--            the selected row
 --   keys     list of { lhs, function(item, dash), desc = "...", label = "..." },
 --            where item can be nil and dash has refresh(), close(), and
 --            busy(id, label), which shows a spinner and `label` on item `id`
@@ -669,6 +678,9 @@ function M.open(opts)
   panel("top", false)
   panel("body", true)
   panel("foot", false)
+  -- The side panel draws its own rule on the left, down its full height.
+  panel("side", false)
+  api.nvim_win_set_config(panels.side.win, { border = { "", "", "", "", "", "", "", { "│", "RigDashBorder" } }, hide = true })
 
   local items, sel, closed = {}, nil, false
   -- The detail page of each item, as its details function last gave it.
@@ -809,11 +821,29 @@ function M.open(opts)
     local top, left = info.winrow - 1, info.wincol - 1
     local W, H = info.width, info.height
     local head, body, foot, selrows, cursor
+    local bodyw, side = W, nil
 
     if view == "board" then
-      local lines, pos, order = board(items, groups, sel, W)
+      local wide = opts.side ~= nil and W >= 140
+      local lines, pos, order = board(items, groups, sel, W, wide)
       keep_selection(order)
-      lines, pos, order, selrows = board(items, groups, sel, W)
+      local listw
+      lines, pos, order, selrows, listw = board(items, groups, sel, W, wide)
+      local item = selected()
+      if wide and item then
+        bodyw = listw
+        local sw = W - listw - 3
+        local ok, res = pcall(opts.side, item, sw)
+        side = ok and res or vim.split(tostring(res), "\n")
+        local why = explain(item)
+        if #why > 0 then table.insert(side, "") end
+        for _, e in ipairs(why) do
+          for _, l in ipairs(wrap(e[1], sw)) do
+            table.insert(side, { { l, e[2] } })
+          end
+        end
+        table.insert(side, 1, "")
+      end
       layout.order, layout.rows = order, {}
       for id, r in pairs(pos) do
         layout.rows[r] = id
@@ -839,7 +869,18 @@ function M.open(opts)
     head = vim.list_extend(vim.deepcopy(head), { { { string.rep("─", W), "RigDashBorder" } } })
     local th, fh = #head, #foot
     api.nvim_win_set_config(panels.top.win, { relative = "editor", row = top, col = left, width = W, height = th, hide = false })
-    api.nvim_win_set_config(panels.body.win, { relative = "editor", row = top + th, col = left, width = W, height = math.max(H - th - fh, 1), hide = false })
+    local bh = math.max(H - th - fh, 1)
+    api.nvim_win_set_config(panels.body.win, { relative = "editor", row = top + th, col = left, width = bodyw, height = bh, hide = false })
+    if side then
+      api.nvim_win_set_config(panels.side.win, { relative = "editor", row = top + th, col = left + bodyw, width = W - bodyw - 1, height = bh, hide = false })
+      local padded = {}
+      for _, l in ipairs(side) do
+        table.insert(padded, type(l) == "string" and "  " .. l or vim.list_extend({ { "  " } }, l))
+      end
+      show(panels.side, padded)
+    else
+      hide(panels.side)
+    end
     api.nvim_win_set_config(panels.foot.win, { relative = "editor", row = top + H - fh, col = left, width = W, height = fh, hide = false })
     show(panels.top, head)
     show(panels.body, body, selrows)

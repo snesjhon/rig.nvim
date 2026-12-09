@@ -970,6 +970,19 @@ local function coverage(item)
   return out
 end
 
+-- The panel beside the board: the selected worktree's name and title, then
+-- its steps under their phases.
+local function side(item, width)
+  local out = { { { item.name, "RigDashBold" } } }
+  local title = (item.title or ""):gsub("^%u+%-%d+:?%s+", "")
+  for _, l in ipairs(dash_ui.wrap(title, width)) do
+    table.insert(out, { { l, "RigDashDim" } })
+  end
+  table.insert(out, "")
+  vim.list_extend(out, coverage(item))
+  return out
+end
+
 -- What happened on the worktree, newest first: Claude's state, commits, the
 -- skills' files, your mark, and teammates' comments.
 local function activity(item, log, upto)
@@ -1330,7 +1343,7 @@ function M.open(opts)
   if vim.g.rig_dash == 1 then vim.o.showtabline = 0 end
   local all = vim.list_extend(vim.list_extend(vim.list_extend({}, keys), skill_keys()), tab_keys())
   require("rig.dash").open({
-    groups = groups, items = items, update = update_all, details = details, keys = all,
+    groups = groups, items = items, update = update_all, details = details, side = side, keys = all,
     -- Watches bring changes in, so the full update only catches what they
     -- miss, such as a new worktree, and keeps ages current.
     interval = 60000,
