@@ -170,6 +170,7 @@ local turns = { you = { "◆ you", "RigDashYouBold" }, agent = { "◐ agent", "R
 local function set_highlights()
   local function hl(group) return vim.api.nvim_get_hl(0, { name = group, link = false }) end
   local function fg(group) return hl(group).fg end
+  local dark = vim.o.background == "dark"
   -- Comment's color without its italic, which many themes add and which reads
   -- poorly in lists.
   for _, name in ipairs({ "RigDashBorder", "RigDashDim", "RigDashLabel" }) do
@@ -183,6 +184,12 @@ local function set_highlights()
     RigDashAgeBold = { fg = fg("Special"), bold = true },
     RigDashKey = { fg = fg("DiagnosticWarn"), reverse = true, bold = true },
     RigDashButton = { fg = fg("Normal"), bg = hl("CursorLine").bg },
+    -- The workflow's phase colors, the same as the diagram's, for dark and light themes.
+    RigPhasePlan = { fg = dark and "#f5c04a" or "#c98a00", bold = true },
+    RigPhaseBuild = { fg = dark and "#6ea8ff" or "#1c6fd1", bold = true },
+    RigPhaseReview = { fg = dark and "#a58bff" or "#7048e8", bold = true },
+    RigPhaseVerify = { fg = dark and "#4fd1d6" or "#0b8a8f", bold = true },
+    RigPhaseReady = { fg = dark and "#69db7c" or "#2b8a3e", bold = true },
   }) do
     spec.default = true
     vim.api.nvim_set_hl(0, name, spec)
@@ -382,10 +389,27 @@ local function board(items, groups, sel, W)
     local list = by[g.id]
     if #list > 0 then
       if #lines > 1 then table.insert(lines, "") end
-      local head = { { " " }, { pad(g.title, turnw + 1 + namew + 2 + title_area), "RigDashSection" } }
+      local lead_w = turnw + 1 + namew + 2 + title_area
+      local head = { { " " }, { pad(g.title, lead_w), "RigDashSection" } }
+      -- Each column takes its phase's color; the phase names sit on a line
+      -- above, centred over the columns they span.
+      local hls = {}
+      if g.phases then
+        local over, i = { { " " }, { pad(g.title, lead_w), "RigDashSection" } }, 1
+        for _, p in ipairs(g.phases) do
+          local w = 0
+          for _ = 1, p[3] do
+            w = w + (widths[g.id][i] or 5)
+            hls[i], i = p[2], i + 1
+          end
+          table.insert(over, { center(p[1], w), p[2] })
+        end
+        table.insert(lines, over)
+        head[2] = { pad("", lead_w) }
+      end
       if g.steps then
         for i, s in ipairs(g.steps) do
-          table.insert(head, { center(s, widths[g.id][i]), "RigDashLabel" })
+          table.insert(head, { center(s, widths[g.id][i]), hls[i] or "RigDashLabel" })
         end
         local labels = 0
         for i = 3, #head do

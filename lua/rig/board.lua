@@ -10,12 +10,32 @@ local ago = require("rig.dash").ago
 local watch = require("rig.watch")
 local M = {}
 
--- The board's sections, each with its step columns, in pipeline order.
+-- The board's sections, each with its step columns in pipeline order, and the
+-- workflow's phases over them: a name, its highlight, and how many columns it
+-- spans. A column's label is short because its phase heads it.
 local groups = {
-  { id = "ticket", title = "TICKETS", steps = { "plan", "build", "agent review", "push", "your review", "test kit", "agent checks", "ready" } },
-  { id = "review", title = "REVIEWS", steps = { "review plan", "walk", "test kit", "agent checks", "your verdict" } },
+  { id = "ticket", title = "TICKETS", steps = { "plan", "build", "agent", "push", "you", "kit", "agent", "ready" },
+    phases = { { "Plan", "RigPhasePlan", 1 }, { "Build", "RigPhaseBuild", 1 }, { "Review", "RigPhaseReview", 3 },
+      { "Verify", "RigPhaseVerify", 2 }, { "Ready", "RigPhaseReady", 1 } } },
+  { id = "review", title = "REVIEWS", steps = { "plan", "walk", "kit", "agent", "verdict" },
+    phases = { { "Review", "RigPhaseReview", 2 }, { "Verify", "RigPhaseVerify", 2 }, { "Ready", "RigPhaseReady", 1 } } },
   { id = "other", title = "OTHER" },
 }
+
+-- The phase of each step of group `id`, by step index: { name, highlight }.
+local function step_phases(id)
+  local out = {}
+  for _, g in ipairs(groups) do
+    if g.id == id then
+      for _, p in ipairs(g.phases or {}) do
+        for _ = 1, p[3] do
+          table.insert(out, p)
+        end
+      end
+    end
+  end
+  return out
+end
 
 local function ticket_file(dir, name) return files.path(dir, name) end
 
@@ -885,7 +905,13 @@ end
 -- Each step as it stands at the commit the steps are measured against.
 local function coverage(item)
   local out = {}
-  for _, s in ipairs(item.steps or {}) do
+  local phases, last = step_phases(item.group), nil
+  for i, s in ipairs(item.steps or {}) do
+    local p = phases[i]
+    if p and p ~= last then
+      table.insert(out, { { p[1], p[2] } })
+      last = p
+    end
     local g = glyphs[s.state] or glyphs.todo
     local text
     if s.state == "done" then
@@ -902,7 +928,7 @@ local function coverage(item)
       text = s.note or "not yet"
     end
     table.insert(out, {
-      { g[1] .. "  ", g[2] }, { dash_ui.pad(s.name, 14), "RigDashBold" },
+      { "  " .. g[1] .. "  ", g[2] }, { dash_ui.pad(s.name, 14), "RigDashBold" },
       { text, s.state == "fail" and "RigDashBad" or "Normal" },
     })
   end
