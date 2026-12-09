@@ -411,7 +411,7 @@ end
 -- Status words for the line under the title.
 local said = {
   planning = "plan waits on you", rework = "agent is reworking the plan", approved = "agent is building",
-  building = "agent is building", ["self-review"] = "agent is reviewing its code", ["pr-open"] = "PR open",
+  building = "agent is building", ["agent-review"] = "agent is reviewing its code", ["pr-open"] = "PR open",
 }
 
 -- The hash of the plan's Open section: an answer from a page built on another

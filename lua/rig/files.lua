@@ -74,9 +74,9 @@ function M.field(text, key)
   return text and ("\n" .. text):match("\n" .. key .. ": ([^\n]*)") or nil
 end
 
--- Plans written before the rename say revise or review; they read as rework and
--- self-review, so a ticket in progress keeps working.
-local renamed = { revise = "rework", review = "self-review" }
+-- Plans written before the rename say revise, review or self-review; they read
+-- as rework and agent-review, so a ticket in progress keeps working.
+local renamed = { revise = "rework", review = "agent-review", ["self-review"] = "agent-review" }
 
 -- Plan Status `s` under its current name.
 function M.status(s) return s and renamed[s] or s end

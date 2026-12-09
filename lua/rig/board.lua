@@ -46,7 +46,7 @@ local function read(file)
 end
 
 -- The Status and PR lines and first heading of the worktree's plan, when it
--- last changed, and the Self-review and Comments lines. Those two live in
+-- last changed, and the Agent review and Comments lines. Those two live in
 -- agent.md so the plan holds only what the user reads; plans written before
 -- agent.md keep them in the plan.
 local function read_plan(dir)
@@ -62,7 +62,8 @@ local function read_plan(dir)
     status = files.status(text:match("\nStatus: ([^\n]*)")),
     pr = text:match("\nPR: (https://%S+)"),
     heading = text:match("\n# ([^\n]+)"),
-    self_review = meta:match("\nSelf%-review: done %(at (%x+)%)"),
+    -- Self-review is the line's name in agent.md files written before the rename.
+    agent_review = meta:match("\nAgent review: done %(at (%x+)%)") or meta:match("\nSelf%-review: done %(at (%x+)%)"),
     comments = meta:match("\nComments: (%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%dZ)"),
     time = stat and stat.mtime.sec,
   }
@@ -169,7 +170,7 @@ local function turn(t)
   end
   if s == "planning" then return "you", "plan ready", t.plan.time end
   if s == "rework" then return "agent", "reworking plan", t.plan.time end
-  if s == "approved" or s == "self-review" or (s or ""):match("^building") then
+  if s == "approved" or s == "agent-review" or (s or ""):match("^building") then
     -- Claude stops on its own only between stages, so a stop here needs a look.
     return "you", (t.running and "stopped: " or "session down: ") .. s, a and a.time or t.plan.time
   end
@@ -282,15 +283,15 @@ local function ticket_steps(item)
   end
   if s == "approved" or s:match("^building") then
     add({ name = "build", state = "agent", note = s == "approved" and "starting" or (s:gsub("^building ?", "")) })
-  elseif s == "self-review" or s == "pr-open" or item.pr then
+  elseif s == "agent-review" or s == "pr-open" or item.pr then
     add({ name = "build", state = "done" })
   else
     add({ name = "build", state = "todo", note = "after the plan is approved" })
   end
-  if s == "self-review" then
+  if s == "agent-review" then
     add({ name = "self", state = "agent", note = "running" })
   else
-    add(piece("self", head, plan.self_review, "runs after the build"))
+    add(piece("self", head, plan.agent_review, "runs after the build"))
   end
   if not item.pr then
     add({ name = "push", state = "todo", note = "no PR yet" })
@@ -378,7 +379,7 @@ local function next_action(item)
     n = { key = "⏎", label = "answer Claude", why = "Claude is waiting on you" .. (item.agent_info and item.agent_info.message and ": " .. item.agent_info.message or ".") }
   elseif not n and (bare:match("^stopped: ") or bare:match("^session down: ")) then
     local s = item.stage or ""
-    n = { key = "⏎", label = "see why it stopped", step = s == "self-review" and "self" or "build", why = "The agent stopped partway through. Jump in to see why." }
+    n = { key = "⏎", label = "see why it stopped", step = s == "agent-review" and "self" or "build", why = "The agent stopped partway through. Jump in to see why." }
   elseif not n and bare:match("^plan stopped") then
     n = { key = "p", label = "restart the review plan", step = "plan", why = "The review plan stopped partway. p restarts it." }
   end
