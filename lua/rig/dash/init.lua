@@ -419,9 +419,9 @@ local function track_width(g)
 end
 
 -- The item's phases in a row, each in a fixed slot so they line up down the
--- board: a rule for a phase behind it (dashed when a step there covers an
--- older commit), a tag with its steps for the phase it's in, and dots for the
--- phases ahead, where a step already done shows through.
+-- board: a rule for a phase behind it whose steps are all done (dashed when
+-- one covers an older commit), a tag with its steps for the phase it's in, and
+-- dots for the rest, where a step already done shows through.
 local function track(item, g)
   local cur, steps, out, i = current_phase(item, g), item.steps, {}, 0
   local finished = true
@@ -434,11 +434,12 @@ local function track(item, g)
       i = i + 1
       table.insert(own, steps[i] or { state = "todo" })
     end
-    if p < cur then
-      local old = false
-      for _, s in ipairs(own) do
-        if s.state == "old" then old = true end
-      end
+    local old, open = false, false
+    for _, s in ipairs(own) do
+      if s.state == "old" then old = true end
+      if s.state ~= "done" and s.state ~= "old" then open = true end
+    end
+    if p < cur and not open then
       table.insert(out, { string.rep(old and "╍" or "━", w - 1), ph[2] })
       table.insert(out, { " " })
     elseif p == cur then
@@ -460,9 +461,17 @@ local function track(item, g)
       for k = 1, w - 1 do
         dots[k] = { "·", "RigDashBorder" }
       end
+      -- A phase passed over with steps not done shows them as □, so a skipped
+      -- test kit doesn't read as finished.
       local k = 2
       for _, s in ipairs(own) do
-        if s.state ~= "todo" then dots[k] = { marks[s.state] or "·", ph[2] } end
+        if s.state == "fail" then
+          dots[k] = { marks.fail, "RigDashBad" }
+        elseif s.state ~= "todo" then
+          dots[k] = { marks[s.state] or "·", ph[2] }
+        elseif p < cur then
+          dots[k] = { marks.todo, ph[2] }
+        end
         k = k + 2
       end
       vim.list_extend(out, dots)
