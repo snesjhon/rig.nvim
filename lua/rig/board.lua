@@ -419,6 +419,35 @@ local function next_action(item)
   return { text = reason, key = key, label = n.label, why = n.why, also = also }
 end
 
+-- What the board's phase track can't show on its own, as short flags beside
+-- the item's title: { text, highlight group }. Most items have none.
+local function flags(item)
+  local r, out = item.reason or "", {}
+  local function add(text, hl) table.insert(out, { text, hl }) end
+  if item.parked then
+    add("parked", "RigDashDim")
+    return out
+  end
+  if item.agent == "waiting" then
+    add("Claude asks", "RigDashYou")
+  elseif r:match("stopped") or r:match("^session down") then
+    add("stopped", "RigDashBad")
+  end
+  local new = r:match("^(new %a+)")
+  if new then add(new, "RigDashYou") end
+  if r == "push the merge" then add("merge to push", "RigDashYou") end
+  if r:match(", checks failed$") then add("checks failed", "RigDashBad") end
+  for _, s in ipairs(item.steps or {}) do
+    if s.state == "old" then
+      add("older commit", "RigDashDim")
+      break
+    end
+  end
+  -- Nobody's turn: who it waits on, which a finished track looks the same for.
+  if not item.turn and (r == "approved" or r == "in review" or r == "waiting on author") then add(r, "RigDashDim") end
+  return out
+end
+
 local signature = actions.signature
 
 -- Whether the worktree is parked (x) and nothing has changed since, which
@@ -565,6 +594,7 @@ local function build(name, def, dir, git, landed)
     item.group = "other"
   end
   item.next = next_action(item)
+  item.flags = flags(item)
   item.repo, item.fetched, item.reviewed_time = def.parent, t.pr and t.pr.at, t.reviewed_time
   if item.group == "other" then
     item.next.text = "plain worktree, " .. (running and "no plan or PR" or "session stopped")

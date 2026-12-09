@@ -1,7 +1,8 @@
 -- A dashboard for overseeing agents. Two full-window pages show the same
 -- items, each with a top bar and a key bar:
---   board    one table of every item, a row each with its pipeline steps as
---            glyphs, what waits on you, and its age
+--   board    every item in two lines: its name and a track of the phases,
+--            with the current phase's steps spelled out, then its title, age
+--            and what the track can't show
 --   detail   the selected item on its own page, which the caller draws
 -- The caller says what the items are and what each key does (see M.open), so
 -- the dashboard works with any setup.
@@ -164,7 +165,6 @@ M.legend = {
   { "   ○ older commit   · not yet", "RigDashDim" },
 }
 
-local turns = { you = { "◆ you", "RigDashYouBold" }, agent = { "◐ agent", "RigDashAgeBold" } }
 
 -- Groups take their colors from common ones, so any colorscheme can restyle them.
 local function set_highlights()
@@ -193,6 +193,27 @@ local function set_highlights()
   }) do
     spec.default = true
     vim.api.nvim_set_hl(0, name, spec)
+  end
+  -- A phase's tag on the track: its color on a tint of it, and the same ground
+  -- for the marks inside, so the tag reads as one block.
+  local bg = hl("Normal").bg or (dark and 0x000000 or 0xffffff)
+  local function mix(a, b, t)
+    local out = 0
+    for shift = 16, 0, -8 do
+      local x, y = math.floor(a / 2 ^ shift) % 256, math.floor(b / 2 ^ shift) % 256
+      out = out + math.floor(x * t + y * (1 - t) + 0.5) * 2 ^ shift
+    end
+    return out
+  end
+  for _, phase in ipairs({ "Plan", "Build", "Review", "Verify", "Ready" }) do
+    local name = "RigPhase" .. phase
+    local c = hl(name).fg
+    if c then
+      local tint = mix(c, bg, dark and 0.22 or 0.16)
+      for suffix, fgc in pairs({ [""] = c, You = fg("DiagnosticWarn") or c, Bad = fg("DiagnosticError") or c, Dim = fg("Comment") or c }) do
+        vim.api.nvim_set_hl(0, name .. "Tag" .. suffix, { fg = fgc, bg = tint, bold = suffix == "", default = true })
+      end
+    end
   end
   for name, link in pairs({
     RigDashAge = "Special",
@@ -348,9 +369,106 @@ local function explain(item)
   return out
 end
 
--- The board page: a section per group, a row per item. Returns its lines,
--- the row of each item, the ids in row order, and the rows the selection covers.
-local function board(items, groups, sel, W)
+-- One mark per step state inside a phase's tag on the track.
+local marks = { done = "■", todo = "□", you = "◆", agent = "◐", fail = "✕", old = "▢", base = "◇" }
+
+-- The phase index of each step of a group, from its phases' column counts.
+local function phase_of(g)
+  local out = {}
+  for p, ph in ipairs(g.phases) do
+    for _ = 1, ph[3] do
+      table.insert(out, p)
+    end
+  end
+  return out
+end
+
+-- The phase `item` is in: the one with a step that waits on someone, else the
+-- last when its final step is done, else the first with a step not done.
+local function current_phase(item, g)
+  local of, steps = phase_of(g), item.steps
+  for _, want in ipairs({ "you", "agent", "fail" }) do
+    for i, s in ipairs(steps) do
+      if s.state == want then return of[i] end
+    end
+  end
+  if steps[#steps] and steps[#steps].state == "done" then return #g.phases end
+  for i, s in ipairs(steps) do
+    if s.state ~= "done" then return of[i] end
+  end
+  return #g.phases
+end
+
+-- A phase's slot on the track: its name and a mark per step, with room around.
+local function slot_width(ph) return width(ph[1]) + 3 + 2 * ph[3] end
+
+local function track_width(g)
+  local w = 0
+  for _, ph in ipairs(g.phases or {}) do
+    w = w + slot_width(ph)
+  end
+  return w
+end
+
+-- The item's phases in a row, each in a fixed slot so they line up down the
+-- board: a rule for a phase behind it (dashed when a step there covers an
+-- older commit), a tag with its steps for the phase it's in, and dots for the
+-- phases ahead, where a step already done shows through.
+local function track(item, g)
+  local cur, steps, out, i = current_phase(item, g), item.steps, {}, 0
+  local finished = true
+  for _, s in ipairs(steps) do
+    if s.state ~= "done" then finished = false end
+  end
+  for p, ph in ipairs(g.phases) do
+    local w, own = slot_width(ph), {}
+    for _ = 1, ph[3] do
+      i = i + 1
+      table.insert(own, steps[i] or { state = "todo" })
+    end
+    if p < cur then
+      local old = false
+      for _, s in ipairs(own) do
+        if s.state == "old" then old = true end
+      end
+      table.insert(out, { string.rep(old and "╍" or "━", w - 1), ph[2] })
+      table.insert(out, { " " })
+    elseif p == cur then
+      local tag = ph[2] .. "Tag"
+      table.insert(out, { " " .. ph[1] .. " ", tag })
+      if finished then
+        table.insert(out, { "✓ ", tag })
+      else
+        for _, s in ipairs(own) do
+          local hl = (s.state == "you" and "You") or (s.state == "fail" and "Bad")
+            or ((s.state == "todo" or s.state == "old") and "Dim") or ""
+          table.insert(out, { (marks[s.state] or "□") .. " ", tag .. hl })
+        end
+      end
+      local used = width(ph[1]) + 2 + (finished and 2 or 2 * #own)
+      table.insert(out, { string.rep(" ", math.max(w - used, 1)) })
+    else
+      local dots = {}
+      for k = 1, w - 1 do
+        dots[k] = { "·", "RigDashBorder" }
+      end
+      local k = 2
+      for _, s in ipairs(own) do
+        if s.state ~= "todo" then dots[k] = { marks[s.state] or "·", ph[2] } end
+        k = k + 2
+      end
+      vim.list_extend(out, dots)
+      table.insert(out, { " " })
+    end
+  end
+  return out
+end
+
+-- The board page: a section per group, two lines per item: its name and phase
+-- track, then its title, age and flags. Without a side panel, the selected
+-- item's explanation follows it. Returns its lines, the row of each item, the
+-- ids in row order, the rows the selection covers, and the list's width.
+local function board(items, groups, sel, W, side)
   local by, last = {}, groups[#groups].id
   for _, g in ipairs(groups) do
     by[g.id] = {}
@@ -359,124 +477,69 @@ local function board(items, groups, sel, W)
     table.insert(by[by[item.group] and item.group or last], item)
   end
 
-  local namew, nextw, stepw, widths = 0, 8, 0, {}
+  local namew, trackw = 0, 0
   for _, item in ipairs(items) do
     namew = math.max(namew, width(item.name))
-    if item.steps then
-      local n = item.next or {}
-      nextw = math.max(nextw, width(n.text or item.reason or "") + (n.key and item.turn == "you" and width(n.key) + 3 or 0))
-    end
   end
   for _, g in ipairs(groups) do
-    local list, w = {}, 0
-    for _, s in ipairs(g.steps or {}) do
-      local cell = math.max(width(s) + 2, 5)
-      table.insert(list, cell)
-      w = w + cell
-    end
-    widths[g.id] = list
-    stepw = math.max(stepw, w)
+    trackw = math.max(trackw, track_width(g))
   end
-  namew, nextw = math.min(namew, 30), math.min(nextw, 34)
-  local turnw, agew = 9, 4
-  local lead = 1 + turnw + 1
-  local titlew = W - (lead + namew + 2 + 2 + stepw + 2 + nextw + 1 + agew + 1)
-  if titlew < 12 then titlew = 0 end
-  local title_area = titlew > 0 and titlew + 2 or 0
+  namew = math.min(namew, 30)
+  local listw = side and math.min(W, 1 + namew + 2 + trackw + 2) or W
 
   local lines, pos, order, selrows = { "" }, {}, {}, nil
   for _, g in ipairs(groups) do
     local list = by[g.id]
     if #list > 0 then
-      if #lines > 1 then table.insert(lines, "") end
-      local lead_w = turnw + 1 + namew + 2 + title_area
-      local head = { { " " }, { pad(g.title, lead_w), "RigDashSection" } }
-      -- Each column takes its phase's color; the phase names sit on a line
-      -- above, centred over the columns they span.
-      local hls = {}
-      if g.phases then
-        local over, i = { { " " }, { pad(g.title, lead_w), "RigDashSection" } }, 1
-        for _, p in ipairs(g.phases) do
-          local w = 0
-          for _ = 1, p[3] do
-            w = w + (widths[g.id][i] or 5)
-            hls[i], i = p[2], i + 1
-          end
-          table.insert(over, { center(p[1], w), p[2] })
-        end
-        table.insert(lines, over)
-        head[2] = { pad("", lead_w) }
-      end
-      if g.steps then
-        for i, s in ipairs(g.steps) do
-          table.insert(head, { center(s, widths[g.id][i]), hls[i] or "RigDashLabel" })
-        end
-        local labels = 0
-        for i = 3, #head do
-          labels = labels + width(head[i][1])
-        end
-        table.insert(head, { string.rep(" ", stepw - labels) })
-        table.insert(head, { "  " .. pad("next", nextw) .. " ", "RigDashSection" })
-        table.insert(head, { string.rep(" ", agew - 3) .. "age", "RigDashSection" })
-      end
-      table.insert(lines, head)
+      if #lines > 1 and lines[#lines] ~= "" then table.insert(lines, "") end
+      table.insert(lines, { { " " }, { g.title, "RigDashSection" } })
       table.sort(list, by_turn)
       for _, item in ipairs(list) do
-        local row
-        if not item.steps then
+        local first
+        if not item.steps or not g.phases then
           -- Worktrees without a pipeline only say what they are.
-          row = {
-            { " " }, { pad("idle", turnw), "RigDashDim" }, { " " }, { fit(item.name, namew), "RigDashDim" }, { "  " },
+          table.insert(lines, {
+            { " " }, { pad(item.name, namew), "RigDashDim" }, { "  " },
             { (item.next or {}).text or item.reason or "", "RigDashDim" },
-          }
+          })
+          first = #lines
         else
-          local t = turns[item.turn] or { "", "RigDashDim" }
-          row = { { " " }, { pad(t[1], turnw), t[2] }, { " " }, { fit(item.name, namew), "RigDashBold" }, { "  " } }
-          if titlew > 0 then
-            table.insert(row, { fit(item.title or "", titlew), "Normal" })
-            table.insert(row, { "  " })
-          end
-          local used = 0
-          for i, s in ipairs(item.steps) do
-            local cell = widths[g.id][i] or 5
-            local gl = M.glyphs[s.state] or M.glyphs.todo
-            local off = math.floor((cell - 1) / 2)
-            vim.list_extend(row, { { string.rep(" ", off) }, { gl[1], gl[2] }, { string.rep(" ", cell - off - 1) } })
-            used = used + cell
-          end
-          table.insert(row, { string.rep(" ", stepw - used) .. "  " })
-          if item.busy then
-            table.insert(row, { fit(item.busy, nextw), "RigDashBusy" })
-          else
-            local n = item.next or {}
-            local key = item.turn == "you" and n.key and " [" .. n.key .. "]" or ""
-            local text = n.text or item.reason or ""
-            local hl = item.turn == "you" and "RigDashYou" or item.turn == "agent" and "RigDashAge" or "RigDashDim"
-            table.insert(row, { text, hl })
-            table.insert(row, { pad(key, nextw - width(text)), "RigDashDim" })
-          end
+          local row = { { " " }, { fit(item.name, namew), "RigDashBold" }, { "  " } }
+          vim.list_extend(row, track(item, g))
+          table.insert(lines, row)
+          first = #lines
+          local tail = {}
           local a, a_hl = age(item)
-          table.insert(row, { " " .. string.rep(" ", math.max(agew - width(a), 0)) })
-          table.insert(row, { a, a_hl })
+          if a ~= "" then vim.list_extend(tail, { { "  ·  ", "RigDashBorder" }, { a, a_hl } }) end
+          if item.busy then vim.list_extend(tail, { { "  ·  ", "RigDashBorder" }, { item.busy, "RigDashBusy" } }) end
+          for _, f in ipairs(item.flags or {}) do
+            vim.list_extend(tail, { { "  ·  ", "RigDashBorder" }, { f[1], f[2] } })
+          end
+          local room = math.max(listw - 3 - chunks_width(tail), 10)
+          -- The row already names the ticket, so a title that starts with its id drops it.
+          local title = (item.title or ""):gsub("^%u+%-%d+:?%s+", "")
+          local second = { { "   " }, { (fit(title, room):gsub("%s+$", "")), "RigDashDim" } }
+          vim.list_extend(second, tail)
+          table.insert(lines, second)
         end
-        table.insert(lines, row)
-        pos[item.id] = #lines
+        pos[item.id] = first
         table.insert(order, item.id)
         if item.id == sel then
-          local first = #lines
-          local bar = item.turn == "you" and "RigDashYou" or item.turn == "agent" and "RigDashAge" or "RigDashBorder"
-          for _, e in ipairs(explain(item)) do
-            local room = W - lead - 3
-            for _, l in ipairs(wrap(e[1], room)) do
-              table.insert(lines, { { string.rep(" ", lead) }, { "│ ", bar }, { l, e[2] } })
+          if not side then
+            local bar = item.turn == "you" and "RigDashYou" or item.turn == "agent" and "RigDashAge" or "RigDashBorder"
+            for _, e in ipairs(explain(item)) do
+              for _, l in ipairs(wrap(e[1], W - 6)) do
+                table.insert(lines, { { "   " }, { "│ ", bar }, { l, e[2] } })
+              end
             end
           end
           selrows = { first, #lines }
         end
+        if item.steps and g.phases then table.insert(lines, "") end
       end
     end
   end
-  return lines, pos, order, selrows
+  return lines, pos, order, selrows, listw
 end
 
 local function brand()
