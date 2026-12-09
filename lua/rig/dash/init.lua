@@ -352,17 +352,21 @@ local function stale(item)
   return list, at, behind
 end
 
--- What the selected board row adds below itself: why it waits on you, what
--- the agent is on, and which steps cover an older commit.
+-- What the agent is on, as "◐ build: starting", or nil.
+local function running(item)
+  local list = {}
+  for _, s in ipairs(item.steps or {}) do
+    if s.state == "agent" then table.insert(list, s.name .. (s.note and s.note ~= "" and ": " .. s.note or "")) end
+  end
+  if #list > 0 then return "◐ " .. table.concat(list, ", ") end
+end
+
+-- What the selected board row adds below itself: why it waits on you, and
+-- which steps cover an older commit. What the agent is on is on the row itself.
 local function explain(item)
   local out = {}
   local n = item.next or {}
   if n.why then table.insert(out, { n.why, "Normal" }) end
-  local running = {}
-  for _, s in ipairs(item.steps or {}) do
-    if s.state == "agent" then table.insert(running, s.name .. (s.note and s.note ~= "" and ": " .. s.note or "")) end
-  end
-  if #running > 0 then table.insert(out, { "◐ " .. table.concat(running, ", "), "RigDashAge" }) end
   local list, at, behind = stale(item)
   if list then
     local where = at and " " .. at:sub(1, 7) or " an older commit"
@@ -517,6 +521,8 @@ local function board(items, groups, sel, W, side)
           local a, a_hl = age(item)
           if a ~= "" then vim.list_extend(tail, { { "  ·  ", "RigDashBorder" }, { a, a_hl } }) end
           if item.busy then vim.list_extend(tail, { { "  ·  ", "RigDashBorder" }, { item.busy, "RigDashBusy" } }) end
+          local on = running(item)
+          if on then vim.list_extend(tail, { { "  ·  ", "RigDashBorder" }, { on, "RigDashAge" } }) end
           for _, f in ipairs(item.flags or {}) do
             vim.list_extend(tail, { { "  ·  ", "RigDashBorder" }, { f[1], f[2] } })
           end
