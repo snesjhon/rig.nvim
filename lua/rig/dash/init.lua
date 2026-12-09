@@ -665,9 +665,10 @@ function M.open(opts)
       pcall(api.nvim_buf_set_extmark, p.buf, ns, m[1], m[2], { end_col = m[3], hl_group = m[4] })
     end
     if rows then
-      for r = rows[1], rows[2] do
-        pcall(api.nvim_buf_set_extmark, p.buf, ns, r - 1, 0, { line_hl_group = "RigDashSel", priority = 10 })
-      end
+      -- A plain low-priority highlight to the end of the line, since a line_hl_group
+      -- would paint over the backgrounds of the chunks, such as a phase's tag.
+      pcall(api.nvim_buf_set_extmark, p.buf, ns, rows[1] - 1, 0,
+        { end_row = rows[2], end_col = 0, hl_group = "RigDashSel", hl_eol = true, priority = 10 })
     end
   end
 
