@@ -381,7 +381,8 @@ local ticket_next = {
 
 local review_next = {
   ["to review"] = { key = "p", label = "write the review plan", step = "review plan", why = "No review plan yet. p has the agent write one." },
-  ["read plan"] = { key = "p", label = "read the plan", step = "your verdict", why = "The review plan covers the PR's newest commit. p opens it, r walks the code." },
+  ["read plan"] = { key = "p", label = "read the plan", step = "walk",
+    why = "The review plan covers the PR's newest commit. p opens it, r walks the code, t builds the test kit." },
   ["check the kit"] = { key = "⏎", label = "work through the test kit", step = "your verdict", why = "The test kit covers the PR's newest commit. Work through test.md." },
   ["new commits"] = { key = "u", label = "start the next round", why = "The author pushed since your last review. u starts the next round." },
   ["new replies"] = { key = "u", label = "start the next round", why = "The author replied since the plan's last round. u starts the next round." },
