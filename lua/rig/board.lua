@@ -321,7 +321,7 @@ local function ticket_steps(item)
   else
     add({ name = "push", state = "done" })
   end
-  add(piece("your review", head, item.reviewed ~= "" and item.reviewed or nil, "r reviews, m marks"))
+  add(piece("your review", head, item.reviewed ~= "" and item.reviewed or nil, "c c reviews, c m marks"))
   local tests = item.tests or {}
   if tests.state == "building" then
     add({ name = "test kit", state = "agent", note = "building" })
@@ -335,7 +335,7 @@ local function ticket_steps(item)
   if not info.number then
     add({ name = "ready", state = "todo", note = "no PR yet" })
   elseif info.draft then
-    add({ name = "ready", state = "todo", note = "draft; y marks it ready" })
+    add({ name = "ready", state = "todo", note = "draft; g y marks it ready" })
   else
     add({ name = "ready", state = "done", note = "out of draft" })
   end
@@ -359,7 +359,7 @@ local function review_steps(item)
     table.insert(steps, piece("test kit", head, rp.tests_at, "t builds it"))
   end
   table.insert(steps, verify_step(item, head))
-  table.insert(steps, piece("your verdict", head, item.reviewed ~= "" and item.reviewed or nil, "r reviews, m marks"))
+  table.insert(steps, piece("your verdict", head, item.reviewed ~= "" and item.reviewed or nil, "c c reviews, c m marks"))
   return steps
 end
 
@@ -367,25 +367,25 @@ end
 -- it and its label in the key bar, the step it belongs to, and why it waits
 -- on you. A key of "⏎" means jumping into the session.
 local ticket_next = {
-  ["plan ready"] = { key = "p", label = "approve the plan", step = "plan", why = "The agent wrote a plan and waits for you to approve it." },
-  ["review code"] = { key = "r", label = "review the code", step = "your review", why = "The branch has commits you haven't reviewed. r opens the review, m marks it done." },
-  ["check the kit"] = { key = "⏎", label = "work through the test kit", step = "your review", why = "The test kit covers HEAD. Work through test.md, then m marks the code reviewed." },
+  ["plan ready"] = { key = "pp", label = "approve the plan", step = "plan", why = "The agent wrote a plan and waits for you to approve it." },
+  ["review code"] = { key = "cc", label = "review the code", step = "your review", why = "The branch has commits you haven't reviewed. c c opens the review, c m marks it done." },
+  ["check the kit"] = { key = "⏎", label = "work through the test kit", step = "your review", why = "The test kit covers HEAD. Work through test.md, then c m marks the code reviewed." },
   ["push the merge"] = { key = "git push", label = "in the session", step = "push",
     why = "rig merged the base into this ready PR and left it for you to push, since reviewers may be reading its commits." },
-  ["new comments"] = { key = "u", label = "answer the comments", why = "Teammates commented since the agent last read the PR. u has the agent respond." },
-  ["build the test kit"] = { key = "t", label = "build the test kit", step = "test kit", why = "You reviewed the code. The test kit comes next." },
-  ["mark ready"] = { key = "y", label = "mark ready", step = "ready", why = "Reviewed and tested. y takes the PR out of draft." },
+  ["new comments"] = { key = "gu", label = "answer the comments", why = "Teammates commented since the agent last read the PR. g u has the agent respond." },
+  ["build the test kit"] = { key = "tk", label = "build the test kit", step = "test kit", why = "You reviewed the code. The test kit comes next." },
+  ["mark ready"] = { key = "gy", label = "mark ready", step = "ready", why = "Reviewed and tested. g y takes the PR out of draft." },
   ["test kit stopped"] = { skill = "test", label = "rebuild the test kit", step = "test kit", why = "The agent stopped before the test kit was ready." },
   ["agent checks stopped"] = { skill = "verify", label = "rerun the agent checks", step = "agent checks", why = "The agent stopped before its checks finished." },
 }
 
 local review_next = {
-  ["to review"] = { key = "p", label = "write the review plan", step = "review plan", why = "No review plan yet. p has the agent write one." },
-  ["read plan"] = { key = "p", label = "read the plan", step = "walk",
-    why = "The review plan covers the PR's newest commit. p opens it, r walks the code, t builds the test kit." },
+  ["to review"] = { key = "pp", label = "write the review plan", step = "review plan", why = "No review plan yet. p p has the agent write one." },
+  ["read plan"] = { key = "pp", label = "read the plan", step = "walk",
+    why = "The review plan covers the PR's newest commit. p p opens it, c c walks the code, t k builds the test kit." },
   ["check the kit"] = { key = "⏎", label = "work through the test kit", step = "your verdict", why = "The test kit covers the PR's newest commit. Work through test.md." },
-  ["new commits"] = { key = "u", label = "start the next round", why = "The author pushed since your last review. u starts the next round." },
-  ["new replies"] = { key = "u", label = "start the next round", why = "The author replied since the plan's last round. u starts the next round." },
+  ["new commits"] = { key = "gu", label = "start the next round", why = "The author pushed since your last review. g u starts the next round." },
+  ["new replies"] = { key = "gu", label = "start the next round", why = "The author replied since the plan's last round. g u starts the next round." },
   ["test kit stopped"] = ticket_next["test kit stopped"],
   ["agent checks stopped"] = ticket_next["agent checks stopped"],
 }
@@ -400,10 +400,10 @@ local function next_action(item)
     n = { key = "⏎", label = "answer Claude", why = "Claude is waiting on you" .. (item.agent_info and item.agent_info.message and ": " .. item.agent_info.message or ".") }
   elseif not n and (bare:match("^stopped: ") or bare:match("^session down: ")) then
     local s = item.stage or ""
-    n = { key = "C", label = "continue", step = s == "agent-review" and "agent review" or "build",
-      why = "The agent stopped partway through. ⏎ shows why, C picks it back up.", needs = "continue" }
+    n = { key = "pc", label = "continue", step = s == "agent-review" and "agent review" or "build",
+      why = "The agent stopped partway through. ⏎ shows why, p c picks it back up.", needs = "continue" }
   elseif not n and bare:match("^plan stopped") then
-    n = { key = "p", label = "restart the review plan", step = "review plan", why = "The review plan stopped partway. p restarts it." }
+    n = { key = "pp", label = "restart the review plan", step = "review plan", why = "The review plan stopped partway. p p restarts it." }
   end
   n = n or { key = "⏎" }
   local skills = item.skills or {}
@@ -419,7 +419,7 @@ local function next_action(item)
     if step.name == n.step then step.state = "you" end
   end
   -- Failed agent checks don't hold up the next step, but a can accept them.
-  local also = reason:match(", checks failed$") and { key = "a", label = "accept the failed checks" } or nil
+  local also = reason:match(", checks failed$") and { key = "ta", label = "accept the failed checks" } or nil
   if stopped and key ~= "⏎" then also = { key = "<CR>", label = "see why" } end
   -- Before approving, the baseline skill can show today's behavior to decide with.
   local baseline = item.skills and item.skills.baseline
@@ -429,11 +429,16 @@ local function next_action(item)
   return { text = reason, key = key, label = n.label, why = n.why, also = also }
 end
 
+-- Each worktree's line from its repo's status command, by session name.
+local statuses = {}
+
 -- What the board's phase track can't show on its own, as short flags beside
 -- the item's title: { text, highlight group }. Most items have none.
 local function flags(item)
   local r, out = item.reason or "", {}
   local function add(text, hl) table.insert(out, { text, hl }) end
+  -- A plain worktree's row already says the rest.
+  if item.group == "other" then return out end
   if item.parked then
     add("parked", "RigDashDim")
     return out
@@ -447,12 +452,6 @@ local function flags(item)
   if new then add(new, "RigDashYou") end
   if r == "push the merge" then add("merge to push", "RigDashYou") end
   if r:match(", checks failed$") then add("checks failed", "RigDashBad") end
-  for _, s in ipairs(item.steps or {}) do
-    if s.state == "old" then
-      add("older commit", "RigDashDim")
-      break
-    end
-  end
   -- Nobody's turn: who it waits on, which a finished track looks the same for.
   if not item.turn and (r == "approved" or r == "in review" or r == "waiting on author") then add(r, "RigDashDim") end
   return out
@@ -593,6 +592,7 @@ local function build(name, def, dir, git, landed)
     since = since,
     signature = sig,
     parked = parked,
+    status = statuses[name],
     current = vim.fs.normalize(here) == vim.fs.normalize(cli.sock(name))
       or cwd == vim.fs.normalize(dir) or vim.startswith(cwd, vim.fs.normalize(dir) .. "/"),
   }
@@ -764,6 +764,42 @@ local function update_all(dash)
   if gone then show() end
   for name in pairs(now) do
     update(name)
+  end
+end
+
+-- Runs each repo's status command and puts each line's text on the
+-- worktree it names, redrawing when one changes. A run still going when the
+-- next is due is left to finish, so a slow command never piles up.
+local polling = {}
+local function poll()
+  local by_cmd = {}
+  for name, def in pairs(live.sessions) do
+    if def.status then
+      by_cmd[def.status] = by_cmd[def.status] or {}
+      by_cmd[def.status][vim.fs.basename(vim.fs.normalize(vim.fn.expand(def.path)))] = name
+    end
+  end
+  for cmd, names in pairs(by_cmd) do
+    if not polling[cmd] then
+      polling[cmd] = true
+      vim.system({ "sh", "-c", cmd }, { text = true }, vim.schedule_wrap(function(r)
+        polling[cmd] = nil
+        local found = {}
+        for line in (r.stdout or ""):gmatch("[^\n]+") do
+          local folder, text = line:match("^%s*(%S+)%s+(.-)%s*$")
+          if folder and names[folder] and text ~= "" then found[names[folder]] = text end
+        end
+        local changed = false
+        for _, name in pairs(names) do
+          if statuses[name] ~= found[name] then
+            statuses[name], changed = found[name], true
+            local item = live.items[name]
+            if item then item.status = found[name] end
+          end
+        end
+        if changed then show() end
+      end))
+    end
   end
 end
 
@@ -1083,7 +1119,7 @@ local function details(item, done, W)
     local now = (item.busy or item.reason or "") .. (item.since and " · " .. ago(item.since) or "")
     local then_line
     if item.turn == "you" and n.key then
-      then_line = { (n.key == "git push" and "run git push in the session" or "press " .. n.key .. ": " .. (n.text or "")) .. " ", "RigDashDim" }
+      then_line = { (n.key == "git push" and "run git push in the session" or "press " .. dash_ui.key_name(n.key) .. ": " .. (n.text or "")) .. " ", "RigDashDim" }
     elseif item.agent_info and item.running then
       then_line = { "Claude " .. item.agent_info.state .. " · " .. ago(item.agent_info.time) .. " ", "RigDashDim" }
     else
@@ -1257,32 +1293,57 @@ local keys = {
     if not ok then warn(err) end
   end, desc = "open the session", group = "move" },
 }
--- n: one menu for everything that makes a worktree, so those don't each take a key.
-table.insert(keys, { "n", function(item, dash)
+-- n: one menu for everything that makes a worktree, so those don't each take a
+-- key. w n opens it too, so it's also found under Worktree.
+local function start_menu(item, dash)
   local choices = {}
   for _, a in ipairs(actions.list) do
     if a.start then
       table.insert(choices, { key = a.start, label = a.label, note = a.note, run = function() start(a)(item, dash) end })
     end
   end
-  require("rig.dash").menu("Start new", choices, item and item.repo)
-end, desc = "start new: ticket, review, adopt, plain", group = "start" })
+  require("rig.dash").menu("Start new", choices, item and item.repo and "in " .. item.repo)
+end
+table.insert(keys, { "n", start_menu, desc = "start new: ticket, review, adopt, plain", group = "start" })
+table.insert(keys, { "wn", start_menu, desc = "start new", note = "A ticket, a teammate's PR to review, one of your PRs, or a plain worktree." })
 for _, a in ipairs(actions.list) do
   if a.key then
     table.insert(keys, { a.key, function(item, dash)
       if item then a.run(item, board_ui(item, dash)) end
-    end, desc = a.desc, group = a.group })
+    end, desc = a.desc, note = a.note, off = a.off })
+  end
+end
+
+-- Why the skill on board key `key` doesn't apply to `item` now, or nil. It
+-- follows rig <skill>'s own checks (lua/rig/worktree.lua) as far as the board's
+-- data goes.
+local function skill_off(item, key)
+  local name, s
+  for n, spec in pairs(item.skills or {}) do
+    if spec.key == key then name, s = n, spec end
+  end
+  if not name then return "no such skill in this repo" end
+  if item.review then
+    local status = item.review_plan and item.review_plan.status
+    if s.needs and name ~= "apply" and (status == "drafting" or status == "ask") then return "the review plan isn't done yet" end
+    return nil
+  end
+  local needs = name == "apply" and "pr-open" or s.needs
+  local status = item.plan and item.plan.status
+  if needs and status ~= needs and not (s.url and not status) then
+    return "needs Status: " .. needs .. " (now " .. (status or "no plan") .. ")"
   end
 end
 
 -- Keys for the skills in the config that name one, each running that skill on
 -- the selected worktree when its repo has it. A skill that takes a PR URL asks
--- for one first. They list under "Check the work" in the key list.
+-- for one first. Each lists under its key's group, left out where the
+-- worktree's repo lacks the skill or the plan isn't at the status it needs.
 local function skill_keys()
   local found = {}
   for _, def in pairs(require("rig.config").sessions()) do
     for name, s in pairs(def.skills) do
-      if s.key and not found[s.key] then found[s.key] = { name = name, desc = s.desc, url = s.url } end
+      if s.key and not found[s.key] then found[s.key] = { name = name, desc = s.desc, note = s.note } end
     end
   end
   local list = {}
@@ -1301,7 +1362,7 @@ local function skill_keys()
       vim.ui.input({ prompt = "PR URL (blank for the worktree's own): " }, function(url)
         if url then go(url ~= "" and url or nil) end
       end)
-    end, desc = k.desc or ("rig " .. k.name), group = "check" })
+    end, desc = k.desc or ("rig " .. k.name), note = k.note, off = function(item) return skill_off(item, key) end })
   end
   table.sort(list, function(a, b) return a[1] < b[1] end)
   return list
@@ -1336,7 +1397,12 @@ local function tab_keys()
               end
             end
             warn(("%s has no %s on %s in the rig config"):format(item.name, kind:sub(1, -2), t.key))
-          end, desc = kind == "tabs" and "open the " .. t.name .. " tab" or t.name, group = "tabs" })
+          end, desc = kind == "tabs" and "open the " .. t.name .. " tab" or t.name, off = function(item)
+            for _, mine in ipairs(item[kind] or {}) do
+              if mine.key == t.key then return nil end
+            end
+            return "not set up for this repo"
+          end })
         end
       end
     end
@@ -1352,11 +1418,20 @@ function M.open(opts)
   -- would only show the dashboard's buffer.
   if vim.g.rig_dash == 1 then vim.o.showtabline = 0 end
   local all = vim.list_extend(vim.list_extend(vim.list_extend({}, keys), skill_keys()), tab_keys())
+  -- Nothing on disk changes when a gateway starts or stops, so the status
+  -- commands run on a timer of their own.
+  local timer = assert(vim.uv.new_timer())
+  timer:start(1000, 5000, vim.schedule_wrap(poll))
   require("rig.dash").open({
     groups = groups, items = items, update = update_all, details = details, side = side, keys = all,
+    prefixes = actions.prefixes,
     -- Watches bring changes in, so the full update only catches what they
-    -- miss, such as a new worktree, and keeps ages current.
+    -- miss, such as a new worktree, and keeps the side panel's ages current.
     interval = 60000,
+    on_close = function()
+      timer:stop()
+      timer:close()
+    end,
   })
 end
 

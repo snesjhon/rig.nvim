@@ -3,7 +3,7 @@
 --   agent   the agent command skills run in (default "claude --permission-mode auto")
 --   review  { open = function(opts) }, how the board opens a code review
 --           (see lua/rig/open.lua); optional
---   view    { open = function(opts) }, how V and E show the plan's page in a browser:
+--   view    { open = function(opts) }, how p b and p a show the plan's page in a browser:
 --           opts.file is the page (a file, or for E an http:// URL), opts.title
 --           its title, to find its window by; optional, without it the system
 --           opener shows it
@@ -23,27 +23,34 @@
 --                as a gateway, each opened by a board key; optional (see below)
 --     commands   shell commands a board key runs in the selected worktree's folder,
 --                such as opening its gateway in the browser; optional (see below)
+--     status     a shell command the board runs every few seconds, once for all the
+--                repo's worktrees, that prints a line "<worktree folder> <text>" for
+--                each worktree with something running, such as a gateway. The text
+--                shows on that worktree's row; optional
 -- A config.local.lua next to it, when there is one, is merged in, repos by name,
 -- so private repos can live outside a shared config (it can be a link to another repo).
 --
 -- A skill is the command typed into the agent, or a table with it first:
---   { "/my-ticket apply", needs = "pr-open", key = "r", desc = "...", url = true }
+--   { "/my-ticket test", needs = "pr-open", key = "tk", desc = "...", url = true }
 --   needs  the plan status the worktree must be at, so a busy agent isn't interrupted
 --   url    takes an optional PR URL; with one it also starts where there is no plan yet
---   key    a key for it on the board, desc its label there
--- A tab is { name, cmd, key = "g" }:
+--   key    its board key, desc its label there and note a dim line under it.
+--          Board keys are two presses, a group key then one more, such as
+--          "tk". Each group is a thing you act on: p (plan), c (code),
+--          t (tests), g (GitHub), s (shells: tabs and commands) and w (worktree)
+-- A tab is { name, cmd, key = "sg" }:
 --   name    the tab in the worktree's session, a shell that stays open across runs
 --   cmd     typed at its prompt without Enter, so you start it yourself; not typed
 --           while a command runs there
 --   key     the board key that opens it for the selected worktree
--- A command is { name, cmd, key = "O" }: `cmd` runs in the background in the
+-- A command is { name, cmd, key = "so" }: `cmd` runs in the background in the
 -- worktree's folder, and its last line shows as a warning when it fails.
 -- These names have a set use: ticket (rig ticket, with the ticket id), adopt (rig
--- adopt, with the PR URL), review-plan (rig review worktrees, writes .rig/review.md; p
+-- adopt, with the PR URL), review-plan (rig review worktrees, writes .rig/review.md; p p
 -- runs it for the first round, update for each next one),
 -- apply (sends your review of the worktree's PR to the agent), and resolve (fixes
 -- the conflicts rig rebase stops on, and notes how in the plan), and replan
--- (rig replan: rereads the ticket and rewrites the plan), and continue (C: picks a
+-- (rig replan: rereads the ticket and rewrites the plan), and continue (p c: picks a
 -- stopped build back up from the plan's Status, keeping the agent's conversation). Any other name
 -- is a command of its own: `rig <name> [worktree] [url]`.
 local M = {}
@@ -68,10 +75,24 @@ local function load(file)
   return type(res) == "table" and res or {}
 end
 
--- `spec` in its table form: { cmd, needs, key, desc, url }.
+-- `spec` in its table form: { cmd, needs, key, desc, note, url }.
 local function skill(spec)
   if type(spec) == "string" then return { cmd = spec } end
-  return { cmd = spec[1], needs = spec.needs, key = spec.key, desc = spec.desc, url = spec.url }
+  return { cmd = spec[1], needs = spec.needs, key = spec.key, desc = spec.desc, note = spec.note, url = spec.url }
+end
+
+-- Why `key` can't be a config key, or nil: it must be two presses that start
+-- with a group key, so it lands in that group's popup.
+local function bad_key(key)
+  local prefixes = require("rig.actions").prefixes
+  for _, p in ipairs(prefixes) do
+    if #key == 2 and key:sub(1, 1) == p[1] then return nil end
+  end
+  local list = {}
+  for _, p in ipairs(prefixes) do
+    table.insert(list, p[1])
+  end
+  return "must be two keys starting with one of " .. table.concat(list, " ")
 end
 
 local function check(cfg)
@@ -80,14 +101,19 @@ local function check(cfg)
   local keys = {}
   for _, k in ipairs(M.board_keys) do keys[k] = true end
   for name, repo in pairs(cfg.repos) do
-    if repo.on_stop ~= nil and type(repo.on_stop) ~= "string" then
-      error(("rig: on_stop in repo %s must be a shell command"):format(name), 0)
+    for _, field in ipairs({ "on_stop", "status" }) do
+      if repo[field] ~= nil and type(repo[field]) ~= "string" then
+        error(("rig: %s in repo %s must be a shell command"):format(field, name), 0)
+      end
     end
     for sname, spec in pairs(repo.skills) do
       if reserved[sname] and sname ~= "ticket" and sname ~= "adopt" and sname ~= "replan" and sname ~= "continue" then
         error(("rig: skill %s in repo %s has the name of a rig command"):format(sname, name), 0)
       end
       if not spec.cmd or spec.cmd == "" then error(("rig: skill %s in repo %s has no command"):format(sname, name), 0) end
+      if spec.key and bad_key(spec.key) then
+        error(("rig: skill %s in repo %s has key %s, which %s"):format(sname, name, spec.key, bad_key(spec.key)), 0)
+      end
       if spec.key and keys[spec.key] then
         error(("rig: skill %s in repo %s uses board key %s, which rig uses"):format(sname, name, spec.key), 0)
       end
@@ -96,6 +122,9 @@ local function check(cfg)
       for _, t in ipairs(repo[kind .. "s"]) do
         if type(t.name) ~= "string" or type(t.cmd) ~= "string" or type(t.key) ~= "string" then
           error(("rig: each %s in repo %s needs a name, a command and a key"):format(kind, name), 0)
+        end
+        if bad_key(t.key) then
+          error(("rig: %s %s in repo %s has key %s, which %s"):format(kind, t.name, name, t.key, bad_key(t.key)), 0)
         end
         if keys[t.key] then
           error(("rig: %s %s in repo %s uses board key %s, which rig uses"):format(kind, t.name, name, t.key), 0)
@@ -170,6 +199,7 @@ function M.sessions()
     local repo = cfg.repos[def.parent or name]
     def.skills = repo and repo.skills or {}
     def.on_stop = repo and repo.on_stop
+    def.status = def.parent and repo and repo.status
     def.tabs = def.parent and repo and repo.tabs or {}
     def.commands = def.parent and repo and repo.commands or {}
     if repo and not def.parent then def.worktrees, def.copy = repo.worktrees, repo.copy end

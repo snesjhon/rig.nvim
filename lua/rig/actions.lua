@@ -3,8 +3,11 @@
 -- name and the two do the same thing. Each action is:
 --   verb    the rig command: `rig <verb> [name]`, by default on the worktree
 --           this shell is in
---   key     its board key, desc its label there, and group its section in the
---           board's key list: plan, check, pr or tidy
+--   key     its board key, two presses starting with its group's key (see
+--           M.prefixes), desc its label in the group's popup and note a dim
+--           line under it
+--   off     function(t) returning why the action doesn't apply to board item
+--           `t` now, or nil; the popup leaves it out
 --   run     function(t, ui) acting on worktree `t` (see M.target), through `ui`,
 --           which the board and the command each give (see board_ui in
 --           lua/rig/board.lua and cli_ui below); the board's ui also has
@@ -79,7 +82,7 @@ end
 
 -- The Verify line of verify.md, written by a skill that checks the change in
 -- the running app: "running", or "passed" or "failed" with the commit it ran
--- on. accepted is set when you accepted that failed result (a). Nil when
+-- on. accepted is set when you accepted that failed result (t a). Nil when
 -- there is no verify.md.
 function M.verify(dir)
   local text = files.read(dir, "verify.md")
@@ -242,7 +245,7 @@ local function update_ticket(t, ui)
   local state = m.code == 0 and decode(m.stdout) or {}
   -- GitHub says UNKNOWN while it works the answer out, so only a sure answer counts.
   if state.mergeable == "CONFLICTING" then
-    ui.warn(("the PR conflicts with %s; b fixes it"):format(state.baseRefName or "its base"))
+    ui.warn(("the PR conflicts with %s; g b fixes it"):format(state.baseRefName or "its base"))
   end
   local got = pulled > 0 and ("pulled %d commit%s; "):format(pulled, pulled == 1 and "" or "s") or ""
   if t.plan.status ~= "pr-open" then
@@ -275,7 +278,7 @@ local function update(t, ui)
   if t.agent == "working" then return ui.warn("the agent is still on it") end
   if not t.review then return update_ticket(t, ui) end
   local rp = M.review_plan(t.dir)
-  if not rp then return ui.fail("no review plan yet; p writes it") end
+  if not rp then return ui.fail("no review plan yet; p p writes it") end
   local head, newest = catch_up(t, ui)
   if newest and head ~= newest then
     return ui.fail("the worktree has local changes, so it stays at " .. head:sub(1, 11) .. "; stash or discard them first")
@@ -318,7 +321,7 @@ end
 -- someone may be reviewing its commits, so it gets a merge commit instead, and
 -- the push is yours to make.
 local function rebase(t, ui)
-  if t.review then return ui.fail("this worktree reviews someone else's PR; u brings in the author's changes") end
+  if t.review then return ui.fail("this worktree reviews someone else's PR; g u brings in the author's changes") end
   if t.agent == "working" then return ui.warn("the agent is still on it") end
   if t.plan.status ~= "pr-open" or not t.pr then
     return ui.fail(("%s has no open PR to rebase (%s)"):format(t.name, t.plan.status and "Status: " .. t.plan.status or "no plan"))
@@ -475,7 +478,7 @@ end
 -- the work stands now, such as after the PR it was stacked on merged (restack
 -- first moves the branch onto that PR's base).
 local function replan(t, ui)
-  if t.review then return ui.fail("this worktree reviews someone else's PR; u starts its next round") end
+  if t.review then return ui.fail("this worktree reviews someone else's PR; g u starts its next round") end
   if t.agent == "working" then return ui.warn("the agent is still on it") end
   if not t.plan.file then return ui.fail("no plan yet in " .. t.name .. "; rig ticket writes the first one") end
   if not t.skills.replan then return ui.fail(t.name .. " has no replan skill in the rig config") end
@@ -548,7 +551,7 @@ end
 -- Opens the plan as a page you can answer, served by rig serve in the
 -- session's answer tab; Enter there opens the page again when it already runs.
 local function answer(t, ui)
-  if t.review then return ui.fail("answering works on your own plans; V shows the review plan") end
+  if t.review then return ui.fail("answering works on your own plans; p b shows the review plan") end
   if not t.plan.file then return ui.fail("no plan yet in " .. (t.name or t.dir)) end
   if not t.name then return ui.fail(t.dir .. " is not a worktree session") end
   ui.open_tab("answer", { require("rig.paths").bin(), "serve", t.name }, "\r")
@@ -604,7 +607,7 @@ end
 -- Status. It keeps the conversation (no /clear), so the agent still sees why it
 -- stopped.
 local function continue(t, ui)
-  if t.review then return ui.fail("C continues your own tickets; p restarts a review plan") end
+  if t.review then return ui.fail("p c continues your own tickets; p p restarts a review plan") end
   if t.agent == "working" then return ui.warn("the agent is still on it") end
   if t.agent == "waiting" then return ui.warn("Claude is asking something; ⏎ answers it") end
   local s = t.plan.status or ""
@@ -629,7 +632,7 @@ end
 local cli_ui
 
 -- `rig review [name]` opens the code review; `rig review <PR URL> [-n name]`
--- only finds or makes that PR's worktree, so the review opens when you ask (r).
+-- only finds or makes that PR's worktree, so the review opens when you ask (c c).
 local function review_cli(args)
   if args[1] and args[1]:match("^https://") then
     require("rig.worktree").review(args)
@@ -658,21 +661,78 @@ local function worktree(fn)
   return function(args) return require("rig.worktree")[fn](args) end
 end
 
+-- Board keys are two presses: a group key, which opens a popup of the
+-- group's keys, then the key for the action. Each group is a thing you act on,
+-- not a phase, so one question (what am I acting on?) finds the key.
+M.prefixes = {
+  { "p", "Plan" }, { "c", "Code" }, { "t", "Tests" }, { "g", "GitHub" }, { "s", "Shells" }, { "w", "Worktree" },
+}
+
+-- Why an action doesn't apply to board item `t` now, or nil. The group popup
+-- leaves out what doesn't apply. These read only what the board already has,
+-- and the action still runs its own checks when pressed.
+local function busy(t) return t.agent == "working" and "the agent is still on it" or nil end
+local function own(what)
+  return function(t) return t.review and what .. " is for your own tickets" or nil end
+end
+local function first(...)
+  local checks = { ... }
+  return function(t)
+    for _, c in ipairs(checks) do
+      local why = c(t)
+      if why then return why end
+    end
+  end
+end
+local function has_plan(t) return not t.plan.file and "no plan yet" or nil end
+local function has_skill(name)
+  return function(t) return not (t.skills or {})[name] and "no " .. name .. " skill in the rig config" or nil end
+end
+local function open_pr(t)
+  return t.plan.status ~= "pr-open" and "no open PR yet" or nil
+end
+
 M.list = {
-  { verb = "plan", key = "p", group = "plan", run = plan, desc = "open the plan" },
-  { verb = "view", key = "V", group = "plan", run = view, desc = "read it in the browser" },
-  { verb = "answer", key = "E", group = "plan", run = answer, desc = "answer it in the browser" },
-  { verb = "update", key = "u", group = "plan", run = update, desc = "pull in the PR's new commits and comments" },
-  { verb = "rebase", key = "b", group = "pr", run = rebase, desc = "catch up with its base" },
-  { verb = "replan", key = "P", group = "plan", run = replan_board, cli = replan_cli, desc = "rewrite it from the ticket" },
-  { verb = "continue", key = "C", group = "build", run = continue, desc = "continue a stopped build" },
-  { verb = "review", key = "r", group = "check", run = review, cli = review_cli, desc = "review the code" },
-  { verb = "mark", key = "m", group = "check", run = mark, desc = "mark it reviewed" },
-  { verb = "accept", key = "a", group = "check", run = accept, desc = "accept failed agent checks (again to undo)" },
-  { verb = "pr", key = "o", group = "pr", run = pr, desc = "open in the browser" },
-  { verb = "ready", key = "y", group = "pr", run = ready, desc = "mark ready for review" },
-  { verb = "apply", key = "s", group = "check", run = apply, skill = true, desc = "send my review to the agent" },
-  -- The Start menu's choices (n on the board): start is the choice's key there.
+  { verb = "plan", key = "pp", run = plan, desc = "open the plan", note = "The agent's plan, or a review's plan. The agent writes one if there is none.",
+    off = function(t) return not t.review and not (t.branch or ""):match("^review/") and has_plan(t) or nil end },
+  { verb = "view", key = "pb", run = view, desc = "read it in the browser", note = "The plan as a page in the browser.",
+    off = function(t)
+      if t.review then return not t.review_plan and "no review plan yet" or nil end
+      return has_plan(t)
+    end },
+  { verb = "answer", key = "pa", run = answer, desc = "answer it in the browser", note = "A page where you answer the plan's questions.",
+    off = first(own("answering"), has_plan) },
+  { verb = "replan", key = "pr", run = replan_board, cli = replan_cli, desc = "rewrite it from the ticket", note = "The agent rereads the ticket and writes a new plan.",
+    off = first(own("replanning"), busy, has_plan, has_skill("replan")) },
+  { verb = "continue", key = "pc", run = continue, desc = "continue a stopped build", note = "The agent picks the build back up where it stopped.",
+    off = first(own("continuing"), busy, function(t)
+      local s = t.plan.status or ""
+      if not (s == "approved" or s == "agent-review" or s:match("^building")) then return "no stopped build" end
+    end, has_skill("continue")) },
+  { verb = "review", key = "cc", run = review, cli = review_cli, desc = "review the code", note = "Open the diff at the commit checked out." },
+  { verb = "mark", key = "cm", run = mark, desc = "mark it reviewed", note = "Records that you read the code up to the commit checked out." },
+  { verb = "apply", key = "cs", run = apply, skill = true, desc = "send my review to the agent", note = "The agent turns your review comments into commits.",
+    off = first(has_skill("apply"), function(t) return not t.review and open_pr(t) or nil end) },
+  { verb = "accept", key = "ta", run = accept, desc = "accept failed agent checks (again to undo)", note = "The board counts them as passed for that commit.",
+    off = function(t)
+      local v = t.verify
+      return not (v and v.state == "failed") and "no failed checks" or nil
+    end },
+  { verb = "update", key = "gu", run = update, desc = "pull in the PR's new commits and comments", note = "The agent reads what changed on the PR and responds.",
+    off = function(t)
+      if t.review then return busy(t) or (not t.review_plan and "no review plan yet") or nil end
+      return open_pr(t)
+    end },
+  { verb = "rebase", key = "gb", run = rebase, desc = "catch up with its base", note = "A draft is rebased and pushed. Out of draft, it gets a merge commit you push.",
+    off = first(own("rebasing"), busy, open_pr) },
+  { verb = "pr", key = "go", run = pr, desc = "open in the browser", note = "The PR on GitHub.",
+    off = function(t) return not t.pr and "no PR yet" or nil end },
+  { verb = "ready", key = "gy", run = ready, desc = "mark ready for review", note = "Takes the PR out of draft, which asks its reviewers to review it.",
+    off = first(own("marking ready"), function(t)
+      if not t.pr then return "no PR yet" end
+      if t.pr_info and t.pr_info.draft == false then return "already out of draft" end
+    end) },
+  -- The Start menu's choices (n or w n on the board): start is the choice's key there.
   { verb = "ticket", start = "t", label = "Ticket", note = "The agent plans it, builds it and opens a draft PR.",
     prompt = "Ticket id or URL, then any notes: ", cli = worktree("ticket"), desc = "start a ticket with the agent" },
   -- The same command as r: given a PR URL, rig review finds or makes its worktree.
@@ -682,8 +742,8 @@ M.list = {
     prompt = "Your PR's URL, then any notes: ", cli = worktree("adopt"), desc = "adopt one of your PRs" },
   { verb = "new", start = "w", label = "Plain worktree", note = "A branch and session, no agent.",
     prompt = "Branch name: ", cli = worktree("new"), desc = "new worktree without an agent" },
-  { verb = "park", key = "x", group = "tidy", run = park, desc = "park (again to unpark)" },
-  { verb = "rm", key = "d", group = "tidy", run = rm, cli = worktree("rm"), desc = "remove the worktree" },
+  { verb = "park", key = "wx", run = park, desc = "park (again to unpark)", note = "Stops the session and hides it from your turn." },
+  { verb = "rm", key = "wd", run = rm, cli = worktree("rm"), desc = "remove the worktree", note = "Removes the worktree's folder. The branch is kept." },
 }
 
 -- The worktree in `name`'s folder, or without a name the git worktree this shell
@@ -805,9 +865,13 @@ function M.verbs()
   return list
 end
 
--- The board keys the actions take, with n for the Start menu.
+-- The board keys the actions take, with n and w n for the Start menu, . for
+-- the next step, and the group keys.
 function M.keys()
-  local list = { "n" }
+  local list = { "n", "wn", "." }
+  for _, p in ipairs(M.prefixes) do
+    table.insert(list, p[1])
+  end
   for _, a in ipairs(M.list) do
     if a.key then table.insert(list, a.key) end
   end

@@ -83,12 +83,6 @@ local frames = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", 
 
 local function spinner() return frames[math.floor(vim.uv.now() / 100) % #frames + 1] end
 
--- The age column, or a spinner while an action runs on the item.
-local function age(item)
-  if item.busy then return spinner(), "RigDashBusy" end
-  return M.ago(item.since), "RigDashDim"
-end
-
 -- A line of chunks is a list of { text, highlight group }.
 
 -- The display width of a line of chunks.
@@ -301,19 +295,29 @@ local function popup(title, given, keys, opts)
 end
 M.popup = popup
 
+-- How a key reads on screen: ⏎ for <CR>, and a two-press key as "p p".
+function M.key_name(lhs)
+  if #lhs == 2 and not lhs:find("[<>]") then return lhs:sub(1, 1) .. " " .. lhs:sub(2) end
+  return (lhs:gsub("<CR>", "⏎"):gsub("<Tab>", "⇥"):gsub("<S%-Tab>", "⇧⇥"):gsub("<Esc>", "esc"):gsub("<Space>", "␣"))
+end
+
 -- A menu of `choices`, each { key, label, note, run }: pressing a choice's key
--- closes the menu and runs it. `where` names the repo it starts in.
-function M.menu(title, choices, where)
+-- closes the menu and runs it. `footer` goes before "esc cancels".
+function M.menu(title, choices, footer)
   local lines, keys = { "" }, {}
-  for _, c in ipairs(choices) do
-    table.insert(lines, { { "  " }, { " " .. c.key .. " ", "RigDashKey" }, { "  " }, { c.label, "RigDashBold" }, { "    " } })
-    table.insert(lines, { { "       " }, { c.note or "", "RigDashDim" }, { "    " } })
+  if #choices == 0 then
+    table.insert(lines, { { "  " }, { "Nothing here applies right now.", "RigDashDim" }, { "  " } })
     table.insert(lines, "")
   end
   for _, c in ipairs(choices) do
+    table.insert(lines, { { "  " }, { " " .. c.key .. " ", "RigDashKey" }, { "  " }, { c.label, "RigDashBold" }, { "    " } })
+    if c.note and c.note ~= "" then
+      table.insert(lines, { { "       " }, { c.note, "RigDashDim" }, { "    " } })
+    end
+    table.insert(lines, "")
     keys[c.key] = c.run
   end
-  popup(title, lines, keys, { footer = (where and "in " .. where .. " · " or "") .. "esc cancels" })
+  popup(title, lines, keys, { footer = (footer and footer .. " · " or "") .. "esc cancels" })
 end
 
 -- By name, numbers compared as numbers (IGN-4654 before IGN-17544), so a row
@@ -360,6 +364,17 @@ local function running(item)
   end
   if #list > 0 then return "◐ " .. table.concat(list, ", ") end
 end
+
+-- The activity column: the action running on the item with a spinner, else
+-- what the agent is on. Returns text and highlight group, or nil.
+local function activity(item)
+  if item.busy then return spinner() .. " " .. item.busy, "RigDashBusy" end
+  local on = running(item)
+  if on then return on, "RigDashAge" end
+end
+
+-- Second-line column caps, so one long value can't push the rest off screen.
+local TITLE_W, ACTIVITY_W, STATUS_W = 40, 28, 24
 
 -- What the selected board row adds below itself: why it waits on you, and
 -- which steps cover an older commit. What the agent is on is on the row itself.
@@ -449,9 +464,15 @@ local function track(item, g)
   return out
 end
 
+-- The item's title for the board's second line. The row already names the
+-- ticket, so a title that starts with its id drops it.
+local function short_title(item)
+  return ((item.title or ""):gsub("^%u+%-%d+:?%s+", ""))
+end
+
 -- The board page: a section per group, two lines per item: its name and phase
--- track, then its title, age and flags. Without a side panel, the selected
--- item's explanation follows it. Returns its lines, the row of each item, the
+-- track, then columns for its title, activity, status and flags. Without a
+-- side panel, the selected item's explanation follows it. Returns its lines, the row of each item, the
 -- ids in row order, the rows the selection covers, and the list's width.
 local function board(items, groups, sel, W, side)
   local by, last = {}, groups[#groups].id
@@ -473,6 +494,21 @@ local function board(items, groups, sel, W, side)
   -- The list takes what the side panel, at most 64 wide, leaves.
   local listw = side and math.min(W, math.max(1 + namew + 2 + trackw + 2, W - 64)) or W
 
+  -- Each column is as wide as its widest value on the board, so every row's
+  -- columns start at the same place. A column no item uses takes no room.
+  local titlew, actw, statw, reasonw = 0, 0, 0, 0
+  for _, item in ipairs(items) do
+    local a = activity(item)
+    titlew = math.max(titlew, width(short_title(item)))
+    actw = math.max(actw, a and width(a) or 0)
+    statw = math.max(statw, item.status and width(item.status) or 0)
+    if not item.steps then reasonw = math.max(reasonw, width((item.next or {}).text or item.reason or "")) end
+  end
+  titlew, actw, statw = math.min(titlew, TITLE_W), math.min(actw, ACTIVITY_W), math.min(statw, STATUS_W)
+  -- The title gives way first when the columns don't fit the list.
+  local fixed = 3 + (actw > 0 and actw + 3 or 0) + (statw > 0 and statw + 3 or 0)
+  titlew = math.max(math.min(titlew, listw - fixed - 3), 16)
+
   local lines, pos, order, selrows = { "" }, {}, {}, nil
   for _, g in ipairs(groups) do
     local list = by[g.id]
@@ -484,30 +520,29 @@ local function board(items, groups, sel, W, side)
         local first
         if not item.steps or not g.phases then
           -- Worktrees without a pipeline only say what they are.
-          table.insert(lines, {
+          local row = {
             { " " }, { pad(item.name, namew), "RigDashDim" }, { "  " },
-            { (item.next or {}).text or item.reason or "", "RigDashDim" },
-          })
+            { pad((item.next or {}).text or item.reason or "", reasonw), "RigDashDim" },
+          }
+          if item.status then vim.list_extend(row, { { "   " }, { fit(item.status, statw), "RigDashOk" } }) end
+          table.insert(lines, row)
           first = #lines
         else
           local row = { { " " }, { fit(item.name, namew), "RigDashBold" }, { "  " } }
           vim.list_extend(row, track(item, g))
           table.insert(lines, row)
           first = #lines
-          local tail = {}
-          local a, a_hl = age(item)
-          if a ~= "" then vim.list_extend(tail, { { "  ·  ", "RigDashBorder" }, { a, a_hl } }) end
-          if item.busy then vim.list_extend(tail, { { "  ·  ", "RigDashBorder" }, { item.busy, "RigDashBusy" } }) end
-          local on = running(item)
-          if on then vim.list_extend(tail, { { "  ·  ", "RigDashBorder" }, { on, "RigDashAge" } }) end
-          for _, f in ipairs(item.flags or {}) do
-            vim.list_extend(tail, { { "  ·  ", "RigDashBorder" }, { f[1], f[2] } })
+          local second = { { "   " }, { fit(short_title(item), titlew), "RigDashDim" } }
+          local a, a_hl = activity(item)
+          if actw > 0 then vim.list_extend(second, { { "   " }, { fit(a or "", actw), a_hl } }) end
+          if statw > 0 then vim.list_extend(second, { { "   " }, { fit(item.status or "", statw), "RigDashOk" } }) end
+          for i, f in ipairs(item.flags or {}) do
+            table.insert(second, i == 1 and { "   " } or { "  ·  ", "RigDashBorder" })
+            table.insert(second, { f[1], f[2] })
           end
-          local room = math.max(listw - 3 - chunks_width(tail), 10)
-          -- The row already names the ticket, so a title that starts with its id drops it.
-          local title = (item.title or ""):gsub("^%u+%-%d+:?%s+", "")
-          local second = { { "   " }, { (fit(title, room):gsub("%s+$", "")), "RigDashDim" } }
-          vim.list_extend(second, tail)
+          -- Padding at the end of a row only widens it.
+          while second[#second] and second[#second][1]:match("^%s*$") do table.remove(second) end
+          if second[#second] then second[#second][1] = second[#second][1]:gsub("%s+$", "") end
           table.insert(lines, second)
         end
         pos[item.id] = first
@@ -579,7 +614,9 @@ end
 --                           that does it, and a sentence on why
 --              title        the PR's title, shown under the name
 --              flags        list of { text, highlight group } for what the
---                           phase track can't show, after the age
+--                           phase track can't show, in the last column
+--              status       what runs in the worktree, such as a gateway, in
+--                           a column of its own; optional
 --              since        when it got there, in seconds since the epoch
 --              repo         the repo it belongs to, named in the top bar
 --              fetched      when its details last came from the server
@@ -596,14 +633,20 @@ end
 --            the board for the selected item. The panel shows when the
 --            window is wide enough; without it, the explanation goes under
 --            the selected row
---   keys     list of { lhs, function(item, dash), desc = "...", label = "..." },
---            where item can be nil and dash has refresh(), close(), and
+--   keys     list of { lhs, function(item, dash), desc = "...", label = "...",
+--            note = "...", off = function(item) }, where note is a dim line
+--            under desc in its group's popup, off returns why the key doesn't
+--            apply to the item now (it's left out of the popup) or nil, item can be nil and dash has refresh(), close(), and
 --            busy(id, label), which shows a spinner and `label` on item `id`
 --            (or only in the key bar when id is nil) until the function it
 --            returns is called. label names it in the key bar
+--   prefixes list of { key, title }: group keys. A two-press key that starts
+--            with one is reached through it: the group key opens a popup of
+--            its keys, and the second press runs one
 --   update   function(dash) that asks for fresh data in the background and
 --            calls dash.show() as it arrives, so items only reads what it left
 --   interval ms between refreshes (default 3000)
+--   on_close function called when the dashboard closes; optional
 function M.open(opts)
   local api = vim.api
   local interval = opts.interval or 3000
@@ -693,16 +736,18 @@ function M.open(opts)
     end
   end
 
-  local function key_name(lhs)
-    return (lhs:gsub("<CR>", "⏎"):gsub("<Tab>", "⇥"):gsub("<S%-Tab>", "⇧⇥"):gsub("<Esc>", "esc"):gsub("<Space>", "␣"))
-  end
+  local key_name = M.key_name
 
   -- A key hint's chunks: the key, then its label. style "now" draws the key as
   -- a badge (the selected item's next step), "start" in the brand color, and
   -- "dim" the whole hint dim.
   local function hint(k)
     local name = key_name(k[1])
-    if k.style == "now" then return { { " " .. name .. " ", "RigDashKey" }, { " " .. k[2], "RigDashYouBold" } } end
+    if k.style == "now" then
+      local out = { { " " .. name .. " ", "RigDashKey" }, { " " .. k[2], "RigDashYouBold" } }
+      if k.real then table.insert(out, { "  " .. key_name(k.real), "RigDashDim" }) end
+      return out
+    end
     if k.style == "start" then return { { name, "RigDashBrand" }, { " " .. k[2] } } end
     if k.style == "dim" then return { { name .. " " .. k[2], "RigDashDim" } } end
     return { { name, "RigDashBold" }, { " " .. k[2] } }
@@ -745,7 +790,13 @@ function M.open(opts)
     local list = {}
     local n = item and item.turn == "you" and item.next or {}
     if n.key and n.label then
-      table.insert(list, { n.key == "⏎" and "<CR>" or n.key, n.label, style = "now", own = true })
+      local lhs = n.key == "⏎" and "<CR>" or n.key
+      -- . runs the step, so the badge shows it, with the step's own key beside.
+      if key_of(lhs) then
+        table.insert(list, { ".", n.label, style = "now", own = true, real = lhs })
+      else
+        table.insert(list, { lhs, n.label, style = "now", own = true })
+      end
     end
     if n.also then table.insert(list, { n.also.key, n.also.label }) end
     if item and n.key ~= "⏎" and not (n.also and n.also.key == "<CR>") then table.insert(list, { "<CR>", "open session" }) end
@@ -952,6 +1003,7 @@ function M.open(opts)
     timer:close()
     spin:stop()
     spin:close()
+    if opts.on_close then pcall(opts.on_close) end
     if not api.nvim_tabpage_is_valid(tab) then return end
     if #api.nvim_list_tabpages() == 1 then
       pcall(vim.cmd, "qa")
@@ -984,11 +1036,22 @@ function M.open(opts)
     api.nvim_win_call(panels.body.win, function() vim.cmd("normal! " .. api.nvim_replace_termcodes(cmd, true, false, true)) end)
   end
 
-  -- The sections of the key list, in order, by the group each key names.
-  local sections = {
-    { "start", "Start" }, { "check", "Check the work" }, { "plan", "The plan" },
-    { "build", "The build" }, { "pr", "The PR" }, { "tidy", "Tidy up" }, { "tabs", "Tabs and commands" }, { "move", "Get around" },
-  }
+  -- The group keys, and each one's keys as { second press, key }.
+  local prefixes, under = opts.prefixes or {}, {}
+  for _, p in ipairs(prefixes) do
+    under[p[1]] = {}
+  end
+  local function prefix_of(lhs)
+    if #lhs == 2 and under[lhs:sub(1, 1)] then return lhs:sub(1, 1) end
+  end
+
+  -- The sections of the key list, in order: Start, a section per group key,
+  -- then getting around.
+  local sections = { { "start", "Start" } }
+  for _, p in ipairs(prefixes) do
+    table.insert(sections, { p[1], p[2] })
+  end
+  vim.list_extend(sections, { { "other", "Other" }, { "move", "Get around" } })
 
   -- The key list: every key by what it's for, two sections to a row, then the glyphs.
   -- Movement keys (j k, 1-9, ^d ^u) are left out.
@@ -997,11 +1060,12 @@ function M.open(opts)
 
     local by = {}
     for _, k in ipairs(keys) do
-      local g = k.group or "check"
+      local g = prefix_of(k[1]) or (k.group == "start" or k.group == "move") and k.group or "other"
       by[g] = by[g] or {}
       table.insert(by[g], k)
     end
     by.move = vim.list_extend(by.move or {}, {
+      { ".", desc = "do the next step" },
       { "<Space>", desc = "details (esc goes back)" },
     })
     local blocks = {}
@@ -1009,7 +1073,7 @@ function M.open(opts)
       if by[sec[1]] then
         local block = { { { "  " .. sec[2], "RigDashBrand" } } }
         for _, k in ipairs(by[sec[1]]) do
-          table.insert(block, { { "  " }, { pad(key_name(k[1]), 4), "RigDashBold" }, { k.desc } })
+          table.insert(block, { { "  " }, { pad(key_name(k[1]), 5), "RigDashBold" }, { k.desc } })
         end
         table.insert(blocks, block)
       end
@@ -1039,11 +1103,54 @@ function M.open(opts)
   local buf = panels.body.buf
   local function map(lhs, fn) vim.keymap.set("n", lhs, fn, { buffer = buf, nowait = true }) end
   for _, k in ipairs(keys) do
-    map(k[1], function() k[2](selected(), dash) end)
+    local p = prefix_of(k[1])
+    if p then
+      table.insert(under[p], { k[1]:sub(2), k })
+    else
+      map(k[1], function() k[2](selected(), dash) end)
+    end
   end
-  for lhs, d in pairs({ j = 1, k = -1, ["<Down>"] = 1, ["<Up>"] = -1, gg = -math.huge, G = math.huge }) do
-    map(lhs, function() move(d) end)
+  local moves = { j = 1, k = -1, ["<Down>"] = 1, ["<Up>"] = -1, gg = -math.huge, G = math.huge }
+  for lhs, d in pairs(moves) do
+    if not prefix_of(lhs) then map(lhs, function() move(d) end) end
   end
+  -- A group key takes the place of a move that starts with it, such as gg,
+  -- so that move becomes a choice in its popup.
+  for lhs, d in pairs(moves) do
+    local p = prefix_of(lhs)
+    if p then table.insert(under[p], { lhs:sub(2), { lhs, function() move(d) end, desc = "top of the list" } }) end
+  end
+  -- The group's keys that apply to the selected item, one per line; the
+  -- second press runs one. Keys that don't apply are left out, so the popup
+  -- lists only what you can do now.
+  for _, p in ipairs(prefixes) do
+    local list = under[p[1]]
+    table.sort(list, function(a, b) return a[1] < b[1] end)
+    if #list > 0 then
+      map(p[1], function()
+        local choices, item = {}, selected()
+        for _, e in ipairs(list) do
+          if not (item and e[2].off and e[2].off(item)) then
+            local desc = e[2].desc or e[2][1]
+            table.insert(choices, {
+              key = e[1],
+              label = desc:sub(1, 1):upper() .. desc:sub(2),
+              note = e[2].note,
+              run = function() e[2][2](selected(), dash) end,
+            })
+          end
+        end
+        M.menu(p[2], choices, item and item.name)
+      end)
+    end
+  end
+  -- . does what the key bar's badge says.
+  map(".", function()
+    local item = selected()
+    local n = item and item.turn == "you" and item.next or {}
+    local k = n.key and key_of(n.key == "⏎" and "<CR>" or n.key)
+    if k then k[2](item, dash) end
+  end)
   map("<Space>", function() go(view == "detail" and "board" or "detail") end)
   map("<Esc>", function()
     if view == "detail" then go("board") end
