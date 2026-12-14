@@ -149,6 +149,24 @@ end
 -- The times (ISO, UTC) of the newest review, reply, or comment on PR `url` by
 -- someone other than you, and by you, each nil when there is none. A reply on
 -- a line comment arrives as a review.
+-- Bots whose comments are code review, so they start a respond round like a
+-- teammate's.
+local review_bots = { "coderabbit", "greptile", "claude" }
+-- Service accounts that post as ordinary users, so their type can't tell them
+-- from a person.
+local service_accounts = { devbot = true, jenkins = true }
+
+-- Whether a comment by this login is review: a person or a review bot, not a
+-- CI or build bot.
+function M.reviewer(login)
+  if type(login) ~= "string" or login == "" then return false end
+  local lower = login:lower()
+  for _, name in ipairs(review_bots) do
+    if lower:find(name, 1, true) then return true end
+  end
+  return not (lower:match("%[bot%]$") or service_accounts[lower])
+end
+
 function M.activity(url)
   local host = url:match("^https://([^/]+)/")
   local me = vim.system({ "gh", "api", "--hostname", host, "user", "-q", ".login" }, { text = true }):wait()
@@ -161,7 +179,7 @@ function M.activity(url)
   local newest, mine
   local function consider(time, author)
     local login = type(author) == "table" and author.login or nil
-    if type(time) ~= "string" or not login or login:match("%[bot%]$") then return end
+    if type(time) ~= "string" or not M.reviewer(login) then return end
     if login == me then
       if not mine or time > mine then mine = time end
     elseif not newest or time > newest then
