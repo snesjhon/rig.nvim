@@ -135,6 +135,7 @@ rig park [name]                   w x  stop the session and hide it until someth
 rig rm [name]                     w d  stop the session, remove the worktree, keep the branch
 rig <skill> [name] [PR URL]       run a skill from the config
 
+rig tokens [--days N] [skill]     what each skill run cost in tokens, from Claude's transcripts
 rig setup | hook
 ```
 

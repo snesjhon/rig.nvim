@@ -59,7 +59,7 @@ local M = {}
 
 -- Commands rig has itself, which skills can't be named after: the board's
 -- actions (lua/rig/actions.lua) and these.
-M.builtins = vim.list_extend({ "dash", "setup", "hook", "names", "help", "serve" }, require("rig.actions").verbs())
+M.builtins = vim.list_extend({ "dash", "setup", "hook", "names", "help", "serve", "tokens" }, require("rig.actions").verbs())
 
 -- Board keys rig uses itself: the actions' and the board's own (lua/rig/dash).
 M.board_keys = vim.list_extend({ "<CR>", "q", "?", "j", "k", "G", "<Space>", "<Esc>" }, require("rig.actions").keys())

@@ -35,6 +35,8 @@ rig dash                         the board of every worktree, in a float inside 
 
 rig <skill> [name] [PR URL]      run a skill from the rig config on a worktree
 
+rig tokens [--days N] [skill]    what each skill run cost in tokens, from Claude's transcripts
+
 rig setup                        put rig on PATH, check what it needs, add its Claude hooks
 rig hook                         what Claude's hooks run, to record the agent's state
 
@@ -67,6 +69,7 @@ local function dispatch(args)
     fail("rig: mux not found; put the mux command on PATH (mux setup), or install mux.nvim next to rig.nvim")
   end
   if cmd == "names" then return names(args) end
+  if cmd == "tokens" then return require("rig.tokens").run(args) end
   local worktree = require("rig.worktree")
   if cmd == "dash" then return worktree.dash(args) end
   if cmd == "serve" then return require("rig.serve").run(args) end
