@@ -419,7 +419,8 @@ end
 -- worktree session `session` (default: the one this shell is in), through run_skill.
 -- review-plan runs only in rig review worktrees. A skill with `needs` runs only
 -- at that plan status, since typing into an agent that is still working would
--- interrupt it; apply always needs pr-open. In a rig review worktree, which has
+-- interrupt it; pr-open is also met while a round waits on you (files.meets),
+-- except for apply, which always needs pr-open. In a rig review worktree, which has
 -- no plan, it runs unless the review plan is drafting or answering questions. One with `url` takes a PR URL, and
 -- with one it can also start in a worktree with no plan yet, which is idle.
 -- opts goes to run_skill.
@@ -443,8 +444,10 @@ function M.skill(name, args, opts)
     end
   else
     local needs = name == "apply" and "pr-open" or s.needs
-    local status = files.plan_status(dir)
-    if needs and status ~= needs and not (s.url and url and not status) then
+    local plan = files.read(dir, "plan.md")
+    local status = files.status(files.field(plan, "Status"))
+    local pr = (files.field(plan, "PR") or ""):match("^https://%S+")
+    if not files.meets(needs, status, pr, name == "apply") and not (s.url and url and not status) then
       fail(("%s isn't at %s yet (%s)"):format(sname, needs, status and "Status: " .. status or "no plan"))
     end
   end

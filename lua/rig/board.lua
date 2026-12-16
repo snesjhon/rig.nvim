@@ -1330,7 +1330,7 @@ local function skill_off(item, key)
   end
   local needs = name == "apply" and "pr-open" or s.needs
   local status = item.plan and item.plan.status
-  if needs and status ~= needs and not (s.url and not status) then
+  if not files.meets(needs, status, item.plan and item.plan.pr, name == "apply") and not (s.url and not status) then
     return "needs Status: " .. needs .. " (now " .. (status or "no plan") .. ")"
   end
 end

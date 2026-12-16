@@ -84,4 +84,13 @@ function M.status(s) return s and renamed[s] or s end
 -- The Status line of the worktree's plan, or nil without a plan.
 function M.plan_status(dir) return M.status(M.field(M.read(dir, "plan.md"), "Status")) end
 
+-- Whether plan Status `status` meets a skill's `needs`. A plan with PR line
+-- `pr` back at planning is a round waiting on your answers: the PR is still
+-- open and the agent idle, so pr-open skills such as the test kit can run on
+-- the branch as it stands. `strict` (apply) takes only the exact status.
+function M.meets(needs, status, pr, strict)
+  if not needs or status == needs then return true end
+  return not strict and needs == "pr-open" and status == "planning" and pr ~= nil
+end
+
 return M

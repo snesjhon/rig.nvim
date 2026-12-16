@@ -33,6 +33,8 @@
 -- A skill is the command typed into the agent, or a table with it first:
 --   { "/my-ticket test", needs = "pr-open", key = "tk", desc = "...", url = true }
 --   needs  the plan status the worktree must be at, so a busy agent isn't interrupted
+--          (pr-open is also met at planning when the plan has a PR line: a round
+--          waiting on your answers)
 --   url    takes an optional PR URL; with one it also starts where there is no plan yet
 --   key    its board key, desc its label there and note a dim line under it.
 --          Board keys are two presses, a group key then one more, such as
